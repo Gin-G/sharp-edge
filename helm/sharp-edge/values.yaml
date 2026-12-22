@@ -54,8 +54,11 @@ backend:
   existingSecret: ""
   externalSecrets:
     enabled: true
-    secretStoreName: openbao-backend
-    secretStoreKind: SecretStore
+    # The cluster-wide store, which needs no token in this namespace. With
+    # secretStoreKind: SecretStore the chart creates its own instead, using the
+    # openbao* and credentials* values below.
+    secretStoreName: openbao-k8s-backend
+    secretStoreKind: ClusterSecretStore
     openbaoServer: http://openbao.openbao.svc.cluster.local:8200
     openbaoMount: kv
     openbaoPath: sharp-edge
