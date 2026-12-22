@@ -54,18 +54,10 @@ backend:
   existingSecret: ""
   externalSecrets:
     enabled: true
-    # The cluster-wide store, which needs no token in this namespace. With
-    # secretStoreKind: SecretStore the chart creates its own instead, using the
-    # openbao* and credentials* values below.
+    # The cluster-wide store, which logs in with a Kubernetes identity.
     secretStoreName: openbao-k8s-backend
     secretStoreKind: ClusterSecretStore
-    openbaoServer: http://openbao.openbao.svc.cluster.local:8200
-    openbaoMount: kv
     openbaoPath: sharp-edge
-    # SecretStore is namespaced, so this Secret must exist in THIS namespace —
-    # it is not shared with whatever namespace already has one.
-    credentialsSecret: openbao-credentials
-    credentialsKey: OPENBAO_TOKEN
     refreshInterval: 1h
   env:
     LOG_LEVEL: info
