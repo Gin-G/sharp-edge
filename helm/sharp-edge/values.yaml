@@ -37,21 +37,21 @@ backend:
       memory: 4Gi
   # Secret holding the genuinely-sensitive values, produced by the
   # ExternalSecret below. Keys:
-  #   SESSION_SECRET  required. Signs the session cookie that scopes every
-  #                   visitor's data. Without it the app falls back to the
-  #                   literal default in config.py, which is public.
-  #                   Generate with: openssl rand -hex 32
+  #   SESSION_SECRET
+  #       Required. Signs the session cookie that scopes every visitor's data;
+  #       the default in config.py is public. The pod won't start without it.
+  #   SHARP_EDGE_GOOGLE_CLIENT_ID, SHARP_EDGE_GOOGLE_CLIENT_SECRET
+  #       Google sign-in. Without both, the app falls back to anonymous
+  #       per-browser sessions.
+  #   OWNER_EMAIL, OWNER_LEGACY_UIDS
+  #       The account that inherits data recorded before accounts existed, and
+  #       the old uids it was recorded under.
+  #   ODDS_API_KEY
+  #       Optional.
   #
+  # The pod reads these at start, so restart it after changing one in OpenBao.
   # No Anthropic key here — chat keys are supplied per-request by each visitor.
-  #
-  # Deliberately empty for now. Setting it makes the pod require the key at
-  # start — a non-optional secretKeyRef that can't resolve leaves the
-  # container in CreateContainerConfigError and takes the site down. Flip it
-  # to "sharp-edge-secrets" once the sync is confirmed:
-  #   kubectl get externalsecret sharp-edge-secrets -n sharp-edge
-  #   kubectl get secret sharp-edge-secrets -n sharp-edge \
-  #     -o jsonpath='{.data.SESSION_SECRET}' | head -c 20
-  existingSecret: ""
+  existingSecret: sharp-edge-secrets
   externalSecrets:
     enabled: true
     # The cluster-wide store, which logs in with a Kubernetes identity.

@@ -73,6 +73,7 @@ DraftKings first, then line shopping across books.
 - [x] Size the card on price: two legs minimum, no cap, every leg that pays for its own risk
 - [x] Freeze the day's card and settle it as one bet — sweep rate and flat-stake ROI, not leg hit rate
 - [x] Bet-slip link opens the FanDuel app directly (account host, no state subdomain)
+- [x] Google sign-in: each account sees only its own dashboard, calendar, chat and placed bets; the pick boards stay public
 - [ ] Bullpen quality and lineup slot as batter-screen features — lineup slot is now the largest thing the model can't see
 - [ ] Extract a Sportsbook provider interface from the FanDuel client (auth, history sync, odds, balance)
 - [ ] DraftKings integration: login/session handling, bet history sync, canonical schema mapping

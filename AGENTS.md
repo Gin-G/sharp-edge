@@ -40,7 +40,7 @@ pip install -e '.[dev]'                                          # alternative: 
 cp ../.env.example ../.env
 ```
 
-Env (see `.env.example` and `backend/src/sharp_edge/config.py`): `DATABASE_URL` (default SQLite at `~/.sharp-edge/bets.db`), `FANDUEL_EMAIL/PASSWORD/STATE`, `FANDUEL_BASIC_AUTH`, `DRAFTKINGS_STATE`, `DRAFTKINGS_HEADLESS`, `ODDS_API_KEY`, `ODDS_API_BOOKS`, `ANTHROPIC_API_KEY`, `SESSION_SECRET`, `HOST`, `PORT`, `LOG_LEVEL`, `CORS_ORIGINS`.
+Env (see `.env.example` and `backend/src/sharp_edge/config.py`): `DATABASE_URL` (default SQLite at `~/.sharp-edge/bets.db`), `FANDUEL_EMAIL/PASSWORD/STATE`, `FANDUEL_BASIC_AUTH`, `DRAFTKINGS_STATE`, `DRAFTKINGS_HEADLESS`, `ODDS_API_KEY`, `ODDS_API_BOOKS`, `ANTHROPIC_API_KEY`, `SESSION_SECRET`, `SHARP_EDGE_GOOGLE_CLIENT_ID/SECRET`, `GOOGLE_REDIRECT_URI`, `FRONTEND_URL`, `OWNER_EMAIL`, `OWNER_LEGACY_UIDS`, `HOST`, `PORT`, `LOG_LEVEL`, `CORS_ORIGINS`.
 
 ## Build
 
@@ -72,14 +72,14 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 
 ## Conventions
 
-- One `BetDatabase` interface; implement new queries in both `db/sqlite.py` and `db/postgres.py`. Every user-owned query carries the session `uid` (per-visitor isolation via signed cookie).
+- One `BetDatabase` interface; implement new queries in both `db/sqlite.py` and `db/postgres.py`. Every user-owned query carries the session `uid` from `get_uid`: `google:<sub>` for a signed-in account, or an anonymous per-browser id when Google sign-in isn't configured. The pick boards are public and take no uid.
 - Chat Anthropic keys are supplied per request by each visitor; no server-side key in the chart.
 - Screen thresholds are backed by measurement: hypotheses, variants and results are recorded in EXPERIMENTS.md / EXPERIMENTS_NFL.md. Rerun the backtest and record results there before changing defaults.
 - `data/odds/` is written by CI; don't hand-edit or delete snapshots (odds are not retrievable after the fact).
 
 ## Gotchas
 
-- `SESSION_SECRET` must be set in prod; otherwise the app uses the public default in `config.py`. The chart's `existingSecret` is intentionally empty until the ExternalSecret sync is confirmed, because an unresolvable required secretKeyRef takes the pod down.
+- `SESSION_SECRET` must be set in prod; the default in `config.py` is public, and the app refuses to start Google sign-in on top of it. The chart requires it from `sharp-edge-secrets`, so removing that key from OpenBao takes the pod down on its next restart.
 - Keep `DRAFTKINGS_HEADLESS=false`; Akamai blocks headless Chromium. Don't switch the Dockerfile CMD to `xvfb-run` (hangs as PID 1).
 - Backend needs ~4Gi for a cold Statcast scrape; the pybaseball cache PVC avoids repeating it.
 - NFL projections regress to the mean and lines don't, so raw "projection minus line" gaps are mostly artefact; see EXPERIMENTS_NFL.md before touching the NFL screen.

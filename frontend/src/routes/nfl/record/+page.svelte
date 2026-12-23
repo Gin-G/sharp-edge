@@ -7,6 +7,7 @@
    *  hide whether they did.
    */
   import { onMount } from 'svelte';
+  import { session, signIn } from '$lib/session';
   import { getNflRecommendations, getNflPlaced, getNflPaper } from '$lib/api';
   import { fmtOdds, fmtPct, fmtSigned, fmtKickoff } from '$lib/nflScreen';
   import type { NflRecommendations, NflLedgerBucket, NflRecType, NflPlacedRecord, NflPaperRecord, NflPaperLeg } from '$lib/types';
@@ -125,7 +126,12 @@
           </span>
         {/if}
       </div>
-      {#if !mine || mine.bets.length === 0}
+      {#if $session?.google_enabled && !$session.user}
+        <div class="px-5 py-4 text-sm text-slate-500">
+          <button class="text-indigo-400 hover:text-indigo-300" on:click={signIn}>Sign in with Google</button>
+          to see the bets you placed.
+        </div>
+      {:else if !mine || mine.bets.length === 0}
         <div class="px-5 py-4 text-sm text-slate-500">No placed bets yet. Opening a ticket on FanDuel from the Alt parlays tab records it here.</div>
       {:else}
         <table class="w-full text-sm tabular-nums">

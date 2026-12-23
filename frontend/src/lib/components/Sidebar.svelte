@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores';
+  import { session, signIn, signOut } from '$lib/session';
 
   export let onNavigate: () => void = () => {};
 
@@ -76,7 +77,15 @@
   </ul>
 
   <!-- Footer -->
-  <div class="px-5 py-4 border-t border-border">
+  <div class="px-5 py-4 border-t border-border space-y-2">
+    {#if $session?.user}
+      <p class="text-sm text-slate-300 truncate" title={$session.user.email}>
+        {$session.user.name ?? $session.user.email ?? 'Signed in'}
+      </p>
+      <button class="text-xs text-slate-400 hover:text-white" on:click={signOut}>Sign out</button>
+    {:else if $session?.google_enabled}
+      <button class="text-sm text-indigo-400 hover:text-indigo-300" on:click={signIn}>Sign in with Google</button>
+    {/if}
     <p class="text-xs text-slate-500">v0.1.0</p>
   </div>
 </nav>

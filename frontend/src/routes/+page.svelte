@@ -67,6 +67,16 @@
     </div>
   {/if}
 
+  {#if stats && !stats.total_bets}
+    <!-- A new account: no totals to show, and averages of nothing are null. -->
+    <div class="card text-sm text-slate-400">
+      No settled bets yet.
+      <a class="text-indigo-400 hover:text-indigo-300" href="/settings">Connect FanDuel in Settings</a>
+      to bring in your history, or look at today's
+      <a class="text-indigo-400 hover:text-indigo-300" href="/mlb">MLB</a> and
+      <a class="text-indigo-400 hover:text-indigo-300" href="/nfl">NFL</a> picks.
+    </div>
+  {:else}
   <!-- Stat cards -->
   <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
     <StatCard
@@ -128,6 +138,8 @@
       {loading}
     />
   </div>
+
+  {/if}
 
   <!-- Insights -->
   {#if insights.length}

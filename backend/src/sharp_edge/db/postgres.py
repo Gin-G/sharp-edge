@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS nfl_paper_tickets (
 );
 CREATE TABLE IF NOT EXISTS nfl_placed_bets (
     id SERIAL PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
     season INTEGER NOT NULL,
     week INTEGER NOT NULL,
     label TEXT,
@@ -377,6 +378,12 @@ class PostgresDatabase(BetDatabase):
                 await conn.execute(
                     f"ALTER TABLE nfl_game_predictions ADD COLUMN IF NOT EXISTS {name} {pg_type}"
                 )
+            # '' marks a bet from before placed bets had an owner; it shows to
+            # nobody until claim_legacy_data gives it one.
+            await conn.execute(
+                "ALTER TABLE nfl_placed_bets ADD COLUMN IF NOT EXISTS "
+                "user_id TEXT NOT NULL DEFAULT ''"
+            )
             for idx in INDEXES:
                 try:
                     await conn.execute(idx)
@@ -924,20 +931,24 @@ class PostgresDatabase(BetDatabase):
                 result, legs_won, legs_settled, settled_decimal, legs,
                 season, week, strategy, day)
 
-    async def insert_nfl_placed_bet(self, row: dict) -> int:
+    async def insert_nfl_placed_bet(self, user_id: str, row: dict) -> int:
         async with self._pool.acquire() as conn:
             return await conn.fetchval(
                 """INSERT INTO nfl_placed_bets (
-                    season, week, label, source, legs, leg_count, american,
-                    decimal_odds, model_p, stake
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id""",
+                    user_id, season, week, label, source, legs, leg_count,
+                    american, decimal_odds, model_p, stake
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id""",
+                user_id,
                 *[row.get(c) for c in ("season", "week", "label", "source", "legs",
                                        "leg_count", "american", "decimal_odds",
                                        "model_p", "stake")])
 
-    async def list_nfl_placed_bets(self, season=None, week=None) -> list[dict]:
+    async def list_nfl_placed_bets(self, season=None, week=None,
+                                   user_id=None) -> list[dict]:
         sql = f"SELECT {NFL_PLACED_COLUMNS} FROM nfl_placed_bets WHERE TRUE"
         args: list = []
+        if user_id is not None:
+            args.append(user_id); sql += f" AND user_id = ${len(args)}"
         if season is not None:
             args.append(season); sql += f" AND season = ${len(args)}"
         if week is not None:
@@ -953,18 +964,34 @@ class PostgresDatabase(BetDatabase):
             out.append(d)
         return out
 
-    async def delete_nfl_placed_bet(self, bet_id: int) -> bool:
+    async def delete_nfl_placed_bet(self, user_id: str, bet_id: int) -> bool:
         async with self._pool.acquire() as conn:
             status = await conn.execute(
-                "DELETE FROM nfl_placed_bets WHERE id = $1 AND result IS NULL", bet_id)
+                "DELETE FROM nfl_placed_bets "
+                "WHERE id = $1 AND user_id = $2 AND result IS NULL", bet_id, user_id)
         return int(status.rsplit(" ", 1)[-1]) > 0
 
-    async def update_nfl_placed_stake(self, bet_id: int, stake: float) -> bool:
+    async def update_nfl_placed_stake(self, user_id: str, bet_id: int, stake: float) -> bool:
         async with self._pool.acquire() as conn:
             status = await conn.execute(
-                "UPDATE nfl_placed_bets SET stake = $1 WHERE id = $2 AND result IS NULL",
-                stake, bet_id)
+                "UPDATE nfl_placed_bets SET stake = $1 "
+                "WHERE id = $2 AND user_id = $3 AND result IS NULL",
+                stake, bet_id, user_id)
         return int(status.rsplit(" ", 1)[-1]) > 0
+
+    async def claim_legacy_data(self, user_id: str, legacy_uids: list[str]) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                "UPDATE nfl_placed_bets SET user_id = $1 WHERE user_id = ''", user_id)
+            for old in legacy_uids:
+                await conn.execute(
+                    "UPDATE bets SET user_id = $1 WHERE user_id = $2 AND bet_id "
+                    "NOT IN (SELECT bet_id FROM bets WHERE user_id = $1)", user_id, old)
+                await conn.execute(
+                    "UPDATE sync_state SET user_id = $1 WHERE user_id = $2 AND key "
+                    "NOT IN (SELECT key FROM sync_state WHERE user_id = $1)", user_id, old)
+                await conn.execute(
+                    "UPDATE bankroll_log SET user_id = $1 WHERE user_id = $2", user_id, old)
 
     async def settle_nfl_placed_bet(self, bet_id, result, legs_won, legs_settled,
                                     settled_decimal) -> None:

@@ -1,6 +1,12 @@
 """Application configuration — reads from env vars / .env file."""
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
+
+
+# Public (this repo is), so anyone can sign a cookie with it. Fine for a local
+# anonymous session; api.lifespan refuses to start Google sign-in on top of it.
+DEFAULT_SESSION_SECRET = "dev-secret-change-me"
 
 
 class Settings(BaseSettings):
@@ -91,9 +97,32 @@ class Settings(BaseSettings):
     # Sessions — signed cookie used to scope every user's data.
     # Override in production via SESSION_SECRET env var; generate with
     # `python -c 'import secrets; print(secrets.token_urlsafe(32))'`.
-    session_secret: str = "dev-secret-change-me"
+    session_secret: str = DEFAULT_SESSION_SECRET
     session_cookie_name: str = "sharp_edge_sid"
-    session_max_age: int = 60 * 60 * 24 * 365  # 1 year
+    session_max_age: int = 60 * 60 * 24 * 30  # 30 days, renewed on every visit
+    # Send the cookie over HTTPS only. The chart turns it on; localhost is http.
+    session_https_only: bool = False
+
+    # Google sign-in. With both id and secret set, everything personal (bets,
+    # book logins, placed bets, chat) needs a signed-in account; the pick
+    # boards stay public. Without them the app keeps its anonymous per-browser
+    # sessions, so local development needs no Google project.
+    #
+    # Prefixed in the environment: a bare GOOGLE_CLIENT_ID is a common thing to
+    # have exported for some other project, and picking that up would switch
+    # sign-in on with the wrong app's credentials.
+    google_client_id: str = Field("", validation_alias="SHARP_EDGE_GOOGLE_CLIENT_ID")
+    google_client_secret: str = Field(
+        "", validation_alias="SHARP_EDGE_GOOGLE_CLIENT_SECRET")
+    # Must match an "Authorized redirect URI" on the Google client exactly.
+    google_redirect_uri: str = "http://localhost:8000/auth/google/callback"
+    # Where the browser goes after signing in.
+    frontend_url: str = "http://localhost:5173"
+    # The account that inherits what was recorded before accounts existed: the
+    # ownerless placed bets, and the bets under these old anonymous uids
+    # (comma-separated, most current first).
+    owner_email: str = ""
+    owner_legacy_uids: str = ""
 
     # MCP server is single-user (runs on the operator's machine), so it uses
     # a fixed user_id rather than HTTP sessions.
@@ -104,6 +133,14 @@ class Settings(BaseSettings):
     # holds the schedule with nflverse's closing lines. Public read-only API,
     # so no credential; override for a local instance.
     nfl_api_base: str = "https://nfl-api.nickknows.net"
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def owner_legacy_uids_list(self) -> list[str]:
+        return [u.strip() for u in self.owner_legacy_uids.split(",") if u.strip()]
 
     @property
     def is_postgres(self) -> bool:

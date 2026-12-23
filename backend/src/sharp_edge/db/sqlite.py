@@ -343,6 +343,11 @@ class SQLiteDatabase(BetDatabase):
             if name not in have:
                 await self._db.execute(
                     f"ALTER TABLE nfl_game_predictions ADD COLUMN {name} {lite_type}")
+        # '' marks a bet from before placed bets had an owner; it shows to
+        # nobody until claim_legacy_data gives it one.
+        if not await _has_user_id_column(self._db, "nfl_placed_bets"):
+            await self._db.execute(
+                "ALTER TABLE nfl_placed_bets ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
         await self._db.commit()
 
     async def close(self) -> None:
@@ -838,21 +843,24 @@ class SQLiteDatabase(BetDatabase):
              season, week, strategy, day))
         await self._db.commit()
 
-    async def insert_nfl_placed_bet(self, row: dict) -> int:
+    async def insert_nfl_placed_bet(self, user_id: str, row: dict) -> int:
         cursor = await self._db.execute(
             """INSERT INTO nfl_placed_bets (
-                season, week, label, source, legs, leg_count, american,
-                decimal_odds, model_p, stake
-            ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            tuple(row.get(c) for c in ("season", "week", "label", "source", "legs",
+                user_id, season, week, label, source, legs, leg_count,
+                american, decimal_odds, model_p, stake
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (user_id,) + tuple(row.get(c) for c in ("season", "week", "label", "source", "legs",
                                        "leg_count", "american", "decimal_odds",
                                        "model_p", "stake")))
         await self._db.commit()
         return cursor.lastrowid
 
-    async def list_nfl_placed_bets(self, season=None, week=None) -> list[dict]:
+    async def list_nfl_placed_bets(self, season=None, week=None,
+                                   user_id=None) -> list[dict]:
         sql = f"SELECT {NFL_PLACED_COLUMNS} FROM nfl_placed_bets WHERE 1=1"
         args: list = []
+        if user_id is not None:
+            sql += " AND user_id = ?"; args.append(user_id)
         if season is not None:
             sql += " AND season = ?"; args.append(season)
         if week is not None:
@@ -861,18 +869,36 @@ class SQLiteDatabase(BetDatabase):
         cursor = await self._db.execute(sql, args)
         return [_card_row(r) for r in await cursor.fetchall()]
 
-    async def delete_nfl_placed_bet(self, bet_id: int) -> bool:
+    async def delete_nfl_placed_bet(self, user_id: str, bet_id: int) -> bool:
         cursor = await self._db.execute(
-            "DELETE FROM nfl_placed_bets WHERE id = ? AND result IS NULL", (bet_id,))
+            "DELETE FROM nfl_placed_bets "
+            "WHERE id = ? AND user_id = ? AND result IS NULL", (bet_id, user_id))
         await self._db.commit()
         return bool(cursor.rowcount)
 
-    async def update_nfl_placed_stake(self, bet_id: int, stake: float) -> bool:
+    async def update_nfl_placed_stake(self, user_id: str, bet_id: int, stake: float) -> bool:
         cursor = await self._db.execute(
-            "UPDATE nfl_placed_bets SET stake = ? WHERE id = ? AND result IS NULL",
-            (stake, bet_id))
+            "UPDATE nfl_placed_bets SET stake = ? "
+            "WHERE id = ? AND user_id = ? AND result IS NULL",
+            (stake, bet_id, user_id))
         await self._db.commit()
         return bool(cursor.rowcount)
+
+    async def claim_legacy_data(self, user_id: str, legacy_uids: list[str]) -> None:
+        await self._db.execute(
+            "UPDATE nfl_placed_bets SET user_id = ? WHERE user_id = ''", (user_id,))
+        for old in legacy_uids:
+            await self._db.execute(
+                "UPDATE bets SET user_id = ? WHERE user_id = ? AND bet_id "
+                "NOT IN (SELECT bet_id FROM bets WHERE user_id = ?)",
+                (user_id, old, user_id))
+            await self._db.execute(
+                "UPDATE sync_state SET user_id = ? WHERE user_id = ? AND key "
+                "NOT IN (SELECT key FROM sync_state WHERE user_id = ?)",
+                (user_id, old, user_id))
+            await self._db.execute(
+                "UPDATE bankroll_log SET user_id = ? WHERE user_id = ?", (user_id, old))
+        await self._db.commit()
 
     async def settle_nfl_placed_bet(self, bet_id, result, legs_won, legs_settled,
                                     settled_decimal) -> None:

@@ -72,7 +72,7 @@ NFL_ALT_PARLAY_COLUMNS = (
     "settled_decimal, resolved_at"
 )
 
-# Bets the owner actually placed (POST /nfl/placed): the ticket as it was on
+# Bets a user actually placed (POST /nfl/placed): the ticket as it was on
 # screen when the FanDuel link was opened, never rebuilt afterwards.
 NFL_PLACED_COLUMNS = (
     "id, season, week, label, source, legs, leg_count, american, decimal_odds, "
@@ -406,21 +406,34 @@ class BetDatabase(ABC):
         own result."""
 
     @abstractmethod
-    async def insert_nfl_placed_bet(self, row: dict) -> int:
+    async def insert_nfl_placed_bet(self, user_id: str, row: dict) -> int:
         """Record a placed bet. Returns its id."""
 
     @abstractmethod
     async def list_nfl_placed_bets(
-        self, season: Optional[int] = None, week: Optional[int] = None
-    ) -> list[dict]: ...
+        self, season: Optional[int] = None, week: Optional[int] = None,
+        user_id: Optional[str] = None
+    ) -> list[dict]:
+        """Placed bets, one user's when ``user_id`` is given.
+
+        Leaving it out returns everyone's, which is for settlement only."""
 
     @abstractmethod
-    async def delete_nfl_placed_bet(self, bet_id: int) -> bool:
+    async def delete_nfl_placed_bet(self, user_id: str, bet_id: int) -> bool:
         """Undo a placement. Refuses a settled bet."""
 
     @abstractmethod
-    async def update_nfl_placed_stake(self, bet_id: int, stake: float) -> bool:
+    async def update_nfl_placed_stake(self, user_id: str, bet_id: int, stake: float) -> bool:
         """Correct the stake on an unsettled bet."""
+
+    @abstractmethod
+    async def claim_legacy_data(self, user_id: str, legacy_uids: list[str]) -> None:
+        """Move data recorded before accounts existed onto ``user_id``.
+
+        Takes placed bets that have no owner, and the bets, bankroll and sync
+        state under each legacy uid. Where the account already has a row (the
+        same bet synced from two browsers) its own stands and the legacy copy
+        stays where it was. Safe to repeat."""
 
     @abstractmethod
     async def settle_nfl_placed_bet(

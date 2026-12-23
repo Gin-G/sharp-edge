@@ -1,7 +1,16 @@
 <script lang="ts">
   import '../app.css';
+  import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import Sidebar from '$lib/components/Sidebar.svelte';
+  import SignIn from '$lib/components/SignIn.svelte';
+  import { session, loadSession } from '$lib/session';
+
+  // Everything else (the MLB and NFL boards) is public.
+  const PERSONAL = ['/', '/calendar', '/chat', '/settings'];
+  $: personal = PERSONAL.includes($page.url.pathname.replace(/(.)\/$/, '$1'));
+
+  onMount(loadSession);
 
   let sidebarOpen = false;
 
@@ -52,7 +61,11 @@
     </div>
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
-      <slot />
+      {#if !personal || ($session && (!$session.google_enabled || $session.user))}
+        <slot />
+      {:else if $session}
+        <SignIn />
+      {/if}
     </div>
   </main>
 </div>

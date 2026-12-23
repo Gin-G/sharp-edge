@@ -8,6 +8,7 @@
    */
   import { onMount, onDestroy } from 'svelte';
   import { peek } from '$lib/cache';
+  import { session, signIn } from '$lib/session';
   import { getNflRecommendations, getNflPlaced, placeNflBet, setNflPlacedStake, undoNflPlaced } from '$lib/api';
   import {
     NFL_CACHE_KEY, load as loadScreen, initialState,
@@ -24,6 +25,9 @@
     cancel?.();
     cancel = loadScreen((patch) => (s = { ...s, ...patch }), force);
   }
+  // Opening a ticket on FanDuel works signed out; recording it needs an account.
+  $: signedOut = !!$session?.google_enabled && !$session.user;
+
   onMount(() => {
     go();
     getNflRecommendations().then((r) => (rec = r)).catch(() => (rec = null));
@@ -43,7 +47,7 @@
   $: placedSigs = new Set(thisWeek.map((b) => sig(b.legs)));
 
   async function place(k: NflAltKind, t: NflAltParlay) {
-    if (!data || placedSigs.has(sig(t.legs))) return;
+    if (signedOut || !data || placedSigs.has(sig(t.legs))) return;
     placeError = '';
     try {
       await placeNflBet({
@@ -169,7 +173,12 @@
         <span class="text-xs text-slate-500">recorded when you open a ticket on FanDuel; kept as placed</span>
       </div>
       {#if placeError}<div class="px-5 py-2 text-xs text-red-300">{placeError}</div>{/if}
-      {#if thisWeek.length === 0}
+      {#if signedOut}
+        <div class="px-5 py-4 text-sm text-slate-500">
+          <button class="text-indigo-400 hover:text-indigo-300" on:click={signIn}>Sign in with Google</button>
+          to keep a record of the tickets you place.
+        </div>
+      {:else if thisWeek.length === 0}
         <div class="px-5 py-4 text-sm text-slate-500">Nothing placed yet this week.</div>
       {:else}
         <div class="divide-y divide-border/50">
@@ -258,13 +267,13 @@
               <div class="px-5 py-3 border-t border-border flex gap-2 flex-wrap items-center">
                 <a href={t.betslip_url} target="_blank" rel="noopener"
                    on:click={() => t && place(k.key, t)}
-                   title="Opens the slip on FanDuel and records this ticket as placed"
+                   title={signedOut ? 'Opens the slip on FanDuel' : 'Opens the slip on FanDuel and records this ticket as placed'}
                    class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-500">Open on FanDuel</a>
                 <button class="px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-700 text-slate-300 hover:bg-surface-600"
                         on:click={() => t?.betslip_url && copy(k.key, t.betslip_url)}>{copied === k.key ? 'Copied' : 'Copy link'}</button>
                 {#if done}
                   <span class="text-xs text-emerald-400">✓ placed — in Your bets</span>
-                {:else}
+                {:else if !signedOut}
                   <button class="px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-700 text-slate-300 hover:bg-surface-600"
                           title="Record this ticket as placed without opening FanDuel"
                           on:click={() => t && place(k.key, t)}>I placed this</button>

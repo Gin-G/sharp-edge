@@ -1,4 +1,4 @@
-import type { Stats, BreakdownRow, CalendarDay, ChatMessage, AuthStatus, InsightsResponse, BatterScreen, HomerScreen, TrackRecord, ParlayRecord, NflScreen, NflTrackRecord, NflGameRecord, NflRecommendations, NflPlacedRecord, NflPaperRecord, NflPlaceRequest, BookInfo, BookQuote } from './types';
+import type { Me, Stats, BreakdownRow, CalendarDay, ChatMessage, AuthStatus, InsightsResponse, BatterScreen, HomerScreen, TrackRecord, ParlayRecord, NflScreen, NflTrackRecord, NflGameRecord, NflRecommendations, NflPlacedRecord, NflPaperRecord, NflPlaceRequest, BookInfo, BookQuote } from './types';
 
 const BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8000';
 
@@ -29,6 +29,21 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(res.status, `${res.status}: ${text}`, retryAfter, body);
   }
   return res.json() as Promise<T>;
+}
+
+// --- Account ---
+
+export function getMe(): Promise<Me> {
+  return req<Me>('/me');
+}
+
+export function signOut(): Promise<{ status: string }> {
+  return req('/signout', { method: 'POST' });
+}
+
+/** A page to navigate to, not fetch: it redirects to Google and back. */
+export function googleLoginUrl(next: string): string {
+  return `${BASE}/auth/google/login?next=${encodeURIComponent(next)}`;
 }
 
 // --- Stats & analysis ---

@@ -48,9 +48,8 @@ spec:
               value: {{ .Values.backend.env.FANDUEL_BASIC_AUTH | quote }}
             {{- end }}
             {{- if .Values.backend.existingSecret }}
-            # Rotating SESSION_SECRET invalidates every issued cookie. Each
-            # visitor gets a new uid, and any FanDuel session stored under the
-            # old uid is orphaned — expect to log in again after a change.
+            # Rotating SESSION_SECRET signs everyone out. Data is keyed on the
+            # Google account, so signing back in brings it all back.
             - name: SESSION_SECRET
               valueFrom:
                 secretKeyRef:
@@ -66,6 +65,14 @@ spec:
                   name: {{ .Values.backend.existingSecret }}
                   key: ODDS_API_KEY
                   optional: true
+            {{- range list "SHARP_EDGE_GOOGLE_CLIENT_ID" "SHARP_EDGE_GOOGLE_CLIENT_SECRET" "OWNER_EMAIL" "OWNER_LEGACY_UIDS" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.backend.existingSecret }}
+                  key: {{ . }}
+                  optional: true
+            {{- end }}
             {{- end }}
             {{- if .Values.backend.env.ODDS_API_BOOKS }}
             - name: ODDS_API_BOOKS
@@ -75,6 +82,12 @@ spec:
             - name: DRAFTKINGS_HEADLESS
               value: {{ .Values.backend.env.DRAFTKINGS_HEADLESS | quote }}
             {{- end }}
+            - name: GOOGLE_REDIRECT_URI
+              value: {{ printf "https://%s/api/auth/google/callback" .Values.frontend.fqdn | quote }}
+            - name: FRONTEND_URL
+              value: {{ printf "https://%s" .Values.frontend.fqdn | quote }}
+            - name: SESSION_HTTPS_ONLY
+              value: "true"
             - name: CORS_ORIGINS
               value: {{ printf "[\"https://%s\"]" .Values.frontend.fqdn | quote }}
             - name: HOST

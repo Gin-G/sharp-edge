@@ -187,7 +187,7 @@ def test_a_placed_bet_is_kept_as_bet_and_settles_at_the_price_taken(tmp_path):
         await db.connect()
         tracking.configure(db)
         try:
-            out = await tracking.record_placed(_placed())
+            out = await tracking.record_placed("me", _placed())
             assert out["american"] == 101 and out["decimal_odds"] == 2.01
             # The board moving on does not touch it.
             await tracking.record_alt_parlays(2026, 8, {"double_up": altparlay.summarise(
@@ -200,13 +200,13 @@ def test_a_placed_bet_is_kept_as_bet_and_settles_at_the_price_taken(tmp_path):
             rows = {"bhayshul tuten": {"receiving_yards": 22.0},
                     "rhamondre stevenson": {"receiving_yards": 31.0}}
             assert await tracking._settle_placed(2026, 8, rows, {"JAX", "NE"}) == 1
-            rec = await tracking.placed_record(2026)
+            rec = await tracking.placed_record("me", 2026)
             assert rec["bets"][0]["result"] == "WIN"
             assert rec["bets"][0]["units"] == pytest.approx(1.01)
             assert rec["summary"]["roi"] == pytest.approx(101.0)
             # Settled: no undo, no stake change.
-            assert await db.delete_nfl_placed_bet(b["id"]) is False
-            assert await db.update_nfl_placed_stake(b["id"], 2.0) is False
+            assert await db.delete_nfl_placed_bet("me", b["id"]) is False
+            assert await db.update_nfl_placed_stake("me", b["id"], 2.0) is False
         finally:
             tracking.configure(None)
             await db.close()

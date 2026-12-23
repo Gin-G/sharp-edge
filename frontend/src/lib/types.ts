@@ -846,3 +846,10 @@ export interface NflPaperStrategy {
   legs: Record<string, NflPaperLegBucket>; tickets: NflPaperTicket[];
 }
 export interface NflPaperRecord { strategies: NflPaperStrategy[] }
+
+/** GET /me. `google_enabled` is false on a local setup with no Google client,
+ *  where every browser gets its own anonymous session instead. */
+export interface Me {
+  google_enabled: boolean;
+  user: { email: string | null; name: string | null; picture: string | null } | null;
+}

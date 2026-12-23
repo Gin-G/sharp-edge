@@ -42,6 +42,9 @@ sharp-edge-mcp
 
 | Method | Path | Description |
 |--------|------|-------------|
+| GET | `/auth/google/login` | Start Google sign-in (redirects) |
+| GET | `/me` | Who is signed in |
+| POST | `/signout` | End this browser's session |
 | POST | `/auth/login` | FanDuel login (email/password) |
 | POST | `/auth/token` | Set manual JWT from browser |
 | GET | `/auth/status` | Check FanDuel auth state |

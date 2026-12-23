@@ -1117,9 +1117,9 @@ def _placed_row(bet: dict) -> dict:
             "model_p": bet.get("model_p"), "stake": stake}
 
 
-async def record_placed(bet: dict) -> dict:
+async def record_placed(user_id: str, bet: dict) -> dict:
     row = _placed_row(bet)
-    bet_id = await _require_db().insert_nfl_placed_bet(row)
+    bet_id = await _require_db().insert_nfl_placed_bet(user_id, row)
     return {"id": bet_id, **{k: row[k] for k in ("season", "week", "label", "american",
                                                  "decimal_odds", "stake", "leg_count")}}
 
@@ -1167,8 +1167,9 @@ def _placed_entry(b: dict) -> dict:
                      for l in legs]}
 
 
-async def placed_record(season: Optional[int] = None) -> dict:
-    rows = [_placed_entry(b) for b in await _require_db().list_nfl_placed_bets(season)]
+async def placed_record(user_id: str, season: Optional[int] = None) -> dict:
+    rows = [_placed_entry(b) for b in
+            await _require_db().list_nfl_placed_bets(season, user_id=user_id)]
     return {"summary": _ledger_bucket([{**r, "type": "placed"} for r in rows]),
             "bets": rows}
 

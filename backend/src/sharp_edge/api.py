@@ -10,11 +10,12 @@ from typing import Optional
 import uvicorn
 from fastapi import Body, FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import books
-from .config import settings
+from . import books, google_auth
+from .config import DEFAULT_SESSION_SECRET, settings
 from .db import create_database, BetDatabase
 from .fanduel.auth import FanDuelAuth
 from .analysis import score_bet, generate_insights
@@ -91,6 +92,12 @@ def _require_book(key: str, need: str = "login") -> books.Book:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _db
+    if settings.google_enabled and settings.session_secret == DEFAULT_SESSION_SECRET:
+        raise RuntimeError(
+            "Google sign-in needs a private SESSION_SECRET: the default is public, "
+            "so anyone could forge a signed-in session. Generate one with "
+            "`openssl rand -hex 32`."
+        )
     _db = await create_database(settings.database_url)
 
     # Wire pick tracking (persistence + outcome resolution) to the db and
@@ -162,7 +169,7 @@ app.add_middleware(
     session_cookie=settings.session_cookie_name,
     max_age=settings.session_max_age,
     same_site="lax",
-    https_only=False,  # set True behind TLS in prod via env override
+    https_only=settings.session_https_only,
 )
 
 app.add_middleware(
@@ -179,13 +186,84 @@ def get_db() -> BetDatabase:
 
 
 def get_uid(request: Request) -> str:
-    """Pull the visitor's uid from the signed session cookie, minting one on
-    first contact. Every per-user endpoint depends on this."""
+    """The uid that scopes this visitor's data. Every per-user endpoint
+    depends on this.
+
+    With Google sign-in configured only a signed-in account has one. Without
+    it, an anonymous uid is minted on first contact and lives in the cookie."""
     uid = request.session.get("uid")
+    if settings.google_enabled:
+        if not uid or not uid.startswith(google_auth.UID_PREFIX):
+            raise HTTPException(401, "Sign in with Google to see your own data.")
+        return uid
     if not uid:
         uid = uuid.uuid4().hex
         request.session["uid"] = uid
     return uid
+
+
+# ------------------------------------------------------------------
+# Accounts (Google sign-in)
+# ------------------------------------------------------------------
+
+@app.get("/me")
+async def me(request: Request):
+    """Who is signed in, if anyone. Never a 401: signed out is an answer."""
+    session = request.session
+    signed_in = settings.google_enabled and str(
+        session.get("uid", "")).startswith(google_auth.UID_PREFIX)
+    return {
+        "google_enabled": settings.google_enabled,
+        "user": {k: session.get(k) for k in ("email", "name", "picture")}
+        if signed_in else None,
+    }
+
+
+@app.get("/auth/google/login")
+async def google_login(request: Request, next: Optional[str] = None):
+    if not settings.google_enabled:
+        raise HTTPException(501, "Google sign-in is not configured.")
+    url, pending = google_auth.begin(next)
+    request.session["oauth"] = pending
+    return RedirectResponse(url, status_code=302)
+
+
+@app.get("/auth/google/callback")
+async def google_callback(
+    request: Request,
+    state: Optional[str] = None,
+    code: Optional[str] = None,
+    db: BetDatabase = Depends(get_db),
+):
+    if not settings.google_enabled:
+        raise HTTPException(501, "Google sign-in is not configured.")
+    home = settings.frontend_url.rstrip("/")
+    # Popped, so one sign-in attempt can be completed once.
+    pending = request.session.pop("oauth", None)
+    try:
+        user = await google_auth.finish(pending, state, code)
+    except google_auth.SignInError as e:
+        logger.warning("google sign-in failed: %s", e)
+        return RedirectResponse(f"{home}/?signin=failed", status_code=302)
+
+    if google_auth.is_owner(user):
+        # Idempotent, and a failure is retried at the next sign-in, so it
+        # should not stop this one.
+        try:
+            await db.claim_legacy_data(user["uid"], settings.owner_legacy_uids_list)
+        except Exception as e:
+            logger.exception("claiming pre-account data failed: %r", e)
+
+    request.session.clear()
+    request.session.update(user)
+    return RedirectResponse(f"{home}{pending['next']}", status_code=302)
+
+
+@app.post("/signout")
+async def sign_out(request: Request):
+    """End this browser's session. Book logins stay with the account."""
+    request.session.clear()
+    return {"status": "ok"}
 
 
 # ------------------------------------------------------------------
@@ -317,9 +395,10 @@ async def auth_status_book(book: str, uid: str = Depends(get_uid)):
 
 @app.post("/auth/{book}/logout")
 async def logout_book(book: str, request: Request, uid: str = Depends(get_uid)):
-    """Clear one book's auth. The session cookie is only rotated when the last
-    book is logged out — dropping it while another book is still signed in
-    would strand that session's other credentials."""
+    """Clear one book's auth. An anonymous session's cookie is rotated when the
+    last book is logged out — dropping it while another book is still signed in
+    would strand that session's other credentials. A Google session is left
+    alone: leaving FanDuel is not leaving Sharp Edge."""
     try:
         books.get_book(book)
     except ValueError as e:
@@ -329,7 +408,7 @@ async def logout_book(book: str, request: Request, uid: str = Depends(get_uid)):
         await _db.set_sync_state(uid, books.session_key(book), "")
     except Exception:
         pass
-    if not any(k[1] == uid for k in _auth):
+    if not settings.google_enabled and not any(k[1] == uid for k in _auth):
         request.session.clear()
     return {"status": "ok"}
 
@@ -948,24 +1027,25 @@ async def nfl_alt_prices(season: int, week: Optional[int] = None):
 
 
 @app.post("/nfl/placed")
-async def nfl_place_bet(bet: dict = Body(...)):
-    """Record a bet the owner placed, as it was on screen. Never rebuilt."""
+async def nfl_place_bet(bet: dict = Body(...), uid: str = Depends(get_uid)):
+    """Record a bet this user placed, as it was on screen. Never rebuilt."""
     from .nfl import tracking as nfl_tracking
     try:
-        return await nfl_tracking.record_placed(bet)
+        return await nfl_tracking.record_placed(uid, bet)
     except (ValueError, KeyError, TypeError) as e:
         raise HTTPException(400, str(e))
 
 
 @app.get("/nfl/placed")
-async def nfl_placed(season: Optional[int] = None):
-    """Every placed bet, its result, and the units and ROI they add up to."""
+async def nfl_placed(season: Optional[int] = None, uid: str = Depends(get_uid)):
+    """Every bet this user placed, its result, and the units and ROI they add up to."""
     from .nfl import tracking as nfl_tracking
-    return await nfl_tracking.placed_record(season)
+    return await nfl_tracking.placed_record(uid, season)
 
 
 @app.patch("/nfl/placed/{bet_id}")
-async def nfl_placed_stake(bet_id: int, body: dict = Body(...)):
+async def nfl_placed_stake(bet_id: int, body: dict = Body(...),
+                           uid: str = Depends(get_uid)):
     """Correct the stake on an unsettled placed bet."""
     try:
         stake = float(body.get("stake"))
@@ -973,15 +1053,15 @@ async def nfl_placed_stake(bet_id: int, body: dict = Body(...)):
         raise HTTPException(400, "stake must be a number")
     if stake <= 0:
         raise HTTPException(400, "stake must be positive")
-    if not await get_db().update_nfl_placed_stake(bet_id, stake):
+    if not await get_db().update_nfl_placed_stake(uid, bet_id, stake):
         raise HTTPException(404, "no unsettled bet with that id")
     return {"id": bet_id, "stake": stake}
 
 
 @app.delete("/nfl/placed/{bet_id}")
-async def nfl_placed_undo(bet_id: int):
+async def nfl_placed_undo(bet_id: int, uid: str = Depends(get_uid)):
     """Undo a placement recorded by mistake. A settled bet cannot be removed."""
-    if not await get_db().delete_nfl_placed_bet(bet_id):
+    if not await get_db().delete_nfl_placed_bet(uid, bet_id):
         raise HTTPException(404, "no unsettled bet with that id")
     return {"deleted": bet_id}
 
