@@ -27,7 +27,7 @@ backend/tests/      pytest suite
 backend/scripts/    Research/ops scripts: backtest_batters.py, snapshot_odds.py, calibrate_*.py, season_audit.py, role_lotto/, rung_study/
 data/odds/          Daily FanDuel odds snapshots (parquet), committed by CI
 frontend/src/       routes/ (mlb, nfl, calendar, chat, settings, ...), lib/ (api.ts, cache.ts, components/)
-helm/sharp-edge/    Chart: backend (+ pybaseball cache PVC), frontend, CNPG, ExternalSecret, ingress/middleware, NFL refresh/settle CronJobs
+helm/sharp-edge/    Chart: backend (+ pybaseball cache PVC), frontend, CNPG, ExternalSecret, ingress/middleware, NFL refresh/settle CronJobs, post-deploy smoke Job
 test.py, test_hr.py CLIs that print the batter / HR screens (not tests)
 ```
 
@@ -67,7 +67,7 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 
 - Push to `main` touching `backend/**`, `frontend/**` or `build.yml` runs `.github/workflows/build.yml`: pytest, then build/push both images tagged with the 7-char SHA (frontend built with the production `VITE_API_BASE`), then `yq` writes `.backend.image.tag` / `.frontend.image.tag` in `helm/sharp-edge/values.yaml` (fetch, reset, write, push, 3 retries). Secrets: `DOCKER_USER`, `DOCKER_PW`.
 - ArgoCD rolls the chart out; the Application manifest is not in this repo (README: "Deploy via ArgoCD or helm install").
-- `smoke.yml` runs after a successful build and probes the live API (`/health`, screen status, `/picks/track-record`), pinning the hostname to the ingress origin to bypass Cloudflare's bot challenge. If the cluster's public IP changes, update `smoke.yml` and the external-dns target in `templates/ingress.yaml` together.
+- After each sync ArgoCD runs `templates/smoke-job.yaml` in the cluster, probing the API through Traefik (`/health`, screen status, `/picks/track-record`). A failure marks the sync failed but does not roll back or fail anything in GitHub; read it with `kubectl logs -n sharp-edge job/sharp-edge-smoke`. It does not cover Cloudflare or the tunnel.
 - Scheduled/manual research jobs: `snapshot-odds.yml` (6 passes a day in MLB season, commits to `data/odds/`), `backtest-batters.yml` (manual; build/eval/sweep, results in job summary). In-cluster CronJobs: NFL refresh every 4h, NFL settle 13:00 UTC.
 
 ## Conventions

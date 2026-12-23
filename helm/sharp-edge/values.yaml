@@ -135,3 +135,9 @@ nflSettle:
   # endpoint being idempotent rather than on picking the right day.
   schedule: "0 13 * * *"
   image: curlimages/curl:8.11.1
+# Probes the API through the ingress after each deploy. See
+# templates/smoke-job.yaml.
+smoke:
+  enabled: true
+  image: curlimages/curl:8.11.1
+  ingressService: traefik.traefik.svc.cluster.local

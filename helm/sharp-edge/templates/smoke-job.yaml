@@ -1,0 +1,89 @@
+{{- if and .Values.smoke.enabled .Values.ingress.enabled .Values.backend.enabled }}
+# Post-deploy smoke test.
+#
+# ArgoCD runs this helm hook as PostSync: after every resource in the sync is
+# healthy, so the new pod is already serving. If a probe fails the sync is
+# marked failed and `kubectl logs job/{{ .Values.app.name }}-smoke` says which
+# one; it does not roll anything back.
+#
+# In the cluster rather than in GitHub Actions because CI has no way in: the
+# site is only reachable through Cloudflare, which challenges CI runners, and
+# the origin's port 443 is not open to the internet.
+#
+# --connect-to sends the public hostname to Traefik's in-cluster service. SNI
+# and Host are unchanged, so host routing, the /api strip and the certificate
+# are all still tested. Cloudflare and the tunnel are not.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Values.app.name }}-smoke
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ .Values.app.name }}-smoke
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    # Keeps the last run, and its log, until the next deploy.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  # A sync in progress holds up the next deploy, so this gives up quickly.
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.app.name }}-smoke
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: smoke
+          image: {{ .Values.smoke.image }}
+          env:
+            - name: SITE
+              value: {{ .Values.frontend.fqdn | quote }}
+            - name: INGRESS
+              value: {{ .Values.smoke.ingressService | quote }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              probe() {  # $1 = path; body -> /tmp/b, status -> $code
+                # Truncate first: on a timeout curl may never write, and a stale
+                # body would then satisfy the next grep.
+                : > /tmp/b
+                code=$(curl -sS --max-time 20 --connect-to "$SITE:443:$INGRESS:443" \
+                         -o /tmp/b -w '%{http_code}' "https://$SITE/api$1") || code=000
+              }
+
+              expect() {  # $1 = path, $2 = string the body must contain
+                probe "$1"
+                if [ "$code" != "200" ]; then
+                  echo "FAIL $1 returned HTTP $code"; exit 1
+                fi
+                if ! grep -q "$2" /tmp/b; then
+                  echo "FAIL $1 did not contain $2"; head -c 300 /tmp/b; exit 1
+                fi
+                echo "ok   $1"
+              }
+
+              # The pod is healthy by now; this only covers Traefik catching up
+              # with the new endpoint.
+              for i in $(seq 1 12); do
+                probe "/health"
+                [ "$code" = "200" ] && break
+                echo "not reachable yet (attempt $i/12, HTTP $code)"; sleep 5
+              done
+
+              expect "/health" '"ok"'
+              expect "/homers/screen/status" '"available"'
+              expect "/batters/screen/status" '"available"'
+              expect "/picks/track-record?screen=hr" '"overall"'
+              expect "/picks/track-record?screen=batter" '"overall"'
+              expect "/picks/backfill/status" '"running"'
+              echo "smoke OK"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+{{- end }}

@@ -64,7 +64,7 @@ DraftKings first, then line shopping across books.
 - [x] Chat panel on each visitor's own Anthropic key, defaulting to Sonnet 5
 - [x] MCP server (stdio) exposing stats, breakdown, score_bet, history, insights, sync, import to Claude Desktop/Code
 - [x] Helm chart on K3s: CNPG, ExternalSecrets via OpenBao, Cilium ingress, cert-manager TLS, Recreate strategy
-- [x] GitHub Actions: pytest, image build, automatic image bump, smoke probe against the origin
+- [x] GitHub Actions: pytest, image build, automatic image bump; post-deploy smoke test runs in the cluster as an ArgoCD hook
 - [x] Batter backtest run 1 (125 days): hot-bat-vs-hittable-starter edge on by default, HITTABLE bands retuned to 11.00 H/9 / .310 BAA (EXPERIMENTS.md)
 - [x] Attach odds to picks — FanDuel price, model probability, EV and edge on every row, archived daily
 - [x] Retire `hand_slump_edge` — .400 vs hand over 50 PA fired 0 times in 30,783 rows; removed entirely
