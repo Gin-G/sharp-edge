@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { session } from '$lib/session';
   import { getTrackRecord, startBackfill, getBackfillStatus } from '$lib/api';
   import { cached, invalidate, peek } from '$lib/cache';
   import type { BackfillStatus } from '$lib/api';
@@ -105,7 +106,7 @@
         </span>
       {/if}
     </div>
-    {#if data && !backfill?.running}
+    {#if data && !backfill?.running && $session?.is_owner}
       <button
         class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-500 whitespace-nowrap"
         on:click={runBackfill}
@@ -131,8 +132,8 @@
     <div class="px-5 py-6 text-sm text-red-300">{error}</div>
   {:else if data && data.overall.picks === 0}
     <div class="px-5 py-6 text-sm text-slate-500">
-      No picks recorded yet — history builds up as the daily screen runs, or use
-      “Backfill season history” above to generate it retroactively.
+      No picks recorded yet — history builds up as the daily screen runs{#if $session?.is_owner}, or use
+      “Backfill season history” above to generate it retroactively{/if}.
     </div>
   {:else if data}
     <!-- Summary row -->

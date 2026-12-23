@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import jwt
 import pytest
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from sharp_edge import api, google_auth
 from sharp_edge.config import settings
@@ -74,7 +75,8 @@ def test_personal_routes_need_an_account_and_boards_do_not(db, google):
     assert client.post("/nfl/placed", json=TICKET).status_code == 401
     assert client.get("/nfl/recommendations").status_code == 200
     assert client.get("/nfl/track-record").status_code == 200
-    assert client.get("/me").json() == {"google_enabled": True, "user": None}
+    assert client.get("/me").json() == {
+        "google_enabled": True, "user": None, "is_owner": False}
 
 
 def test_an_old_anonymous_cookie_is_not_an_account(db, monkeypatch):
@@ -168,6 +170,54 @@ def test_owner_inherits_the_data_recorded_before_accounts(db, google, monkeypatc
     assert db.run(db.get_sync_state("google:1", "fanduel_session")) == "fresh"
     assert len(owner.get("/nfl/placed").json()["bets"]) == 1
     assert len(db.run(db.query_bets("stranger"))) == 1
+
+
+MAINTENANCE = ["/nfl/settle", "/nfl/picks/purge-late", "/nfl/games/settle",
+               "/picks/resolve", "/picks/regenerate-today", "/picks/reresolve-voids",
+               "/picks/backfill"]
+
+
+@pytest.fixture
+def maintenance_stubbed(monkeypatch):
+    """Let the gate be tested without running the jobs behind it."""
+    gate = api.require_maintenance
+
+    def passed(request: Request):
+        gate(request)
+        raise HTTPException(418)
+
+    monkeypatch.setitem(api.app.dependency_overrides, gate, passed)
+
+
+def test_maintenance_is_for_the_owner_and_the_cronjobs(
+        db, google, monkeypatch, maintenance_stubbed):
+    monkeypatch.setattr(settings, "owner_email", "me@example.com")
+    monkeypatch.setattr(settings, "internal_host", "sharp-edge-backend:8000")
+    anyone = TestClient(api.app)
+    other, _ = _sign_in(monkeypatch, "2", email="you@example.com")
+    owner, _ = _sign_in(monkeypatch, "1", email="me@example.com")
+    body = {"start": "2026-04-01"}
+    for path in MAINTENANCE:
+        assert anyone.post(path, json=body).status_code == 403, path
+        assert other.post(path, json=body).status_code == 403, path
+        assert owner.post(path, json=body).status_code == 418, path
+        assert anyone.post(path, json=body, headers={
+            "host": "sharp-edge-backend:8000"}).status_code == 418, path
+        # A forwarded host is the caller's word, not the ingress's.
+        assert anyone.post(path, json=body, headers={
+            "x-forwarded-host": "sharp-edge-backend:8000"}).status_code == 403, path
+    assert [c.get("/me").json()["is_owner"] for c in (anyone, other, owner)] == [
+        False, False, True]
+    assert other.post("/bets/import", json={"csv_path": "/etc/passwd"}).status_code == 403
+
+
+def test_no_owner_configured_means_nobody_is(db, google, monkeypatch):
+    client, _ = _sign_in(monkeypatch, "1", email=None)
+    assert client.post("/nfl/settle").status_code == 403
+
+
+def test_maintenance_stays_open_without_google(maintenance_stubbed):
+    assert TestClient(api.app).post("/nfl/settle").status_code == 418
 
 
 def test_another_projects_google_client_is_ignored(monkeypatch):

@@ -86,6 +86,10 @@ spec:
               value: {{ printf "https://%s/api/auth/google/callback" .Values.frontend.fqdn | quote }}
             - name: FRONTEND_URL
               value: {{ printf "https://%s" .Values.frontend.fqdn | quote }}
+            # How the NFL cronjobs address this service, which is what lets
+            # them settle without signing in. Keep it equal to their BASE.
+            - name: INTERNAL_HOST
+              value: {{ printf "%s-backend:%v" .Values.app.name .Values.backend.port | quote }}
             - name: SESSION_HTTPS_ONLY
               value: "true"
             - name: CORS_ORIGINS

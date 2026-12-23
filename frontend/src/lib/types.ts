@@ -852,4 +852,6 @@ export interface NflPaperRecord { strategies: NflPaperStrategy[] }
 export interface Me {
   google_enabled: boolean;
   user: { email: string | null; name: string | null; picture: string | null } | null;
+  /** May run maintenance on the shared picks. */
+  is_owner: boolean;
 }

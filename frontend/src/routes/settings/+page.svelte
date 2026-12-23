@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { session } from '$lib/session';
   import { getAuthStatus, getBooks, login, submitMfaCode, syncBets, importCsv } from '$lib/api';
   import type { AuthStatus, BookInfo } from '$lib/types';
 
@@ -328,7 +329,8 @@
     {/if}
   </div>
 
-  <!-- CSV Import -->
+  <!-- CSV Import: reads a file off the server, so the owner's only. -->
+  {#if $session?.is_owner}
   <div class="card space-y-4">
     <h2 class="text-sm font-semibold text-slate-200">Import from Pikkit CSV</h2>
     <p class="text-xs text-slate-500">
@@ -359,4 +361,5 @@
       {#if importErr}<span class="text-sm text-red-400">{importErr}</span>{/if}
     </div>
   </div>
+  {/if}
 </div>

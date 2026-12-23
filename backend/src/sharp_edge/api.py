@@ -202,6 +202,33 @@ def get_uid(request: Request) -> str:
     return uid
 
 
+def _is_owner(session: dict) -> bool:
+    """The operator. Everyone, on a local setup without Google sign-in."""
+    if not settings.google_enabled:
+        return True
+    return (str(session.get("uid", "")).startswith(google_auth.UID_PREFIX)
+            and google_auth.is_owner(session))
+
+
+def require_owner(request: Request) -> None:
+    """Gate for whatever touches the server itself rather than one account."""
+    if not _is_owner(request.session):
+        raise HTTPException(403, "Only the owner can do this.")
+
+
+def require_maintenance(request: Request) -> None:
+    """Gate for whatever rewrites the shared pick record: the owner, or the
+    scheduled jobs.
+
+    The jobs call the Service by its in-cluster name. A public request can't
+    carry that name: the ingress routes on Host, so anything not addressed to
+    the public hostname never reaches this process."""
+    internal = settings.internal_host
+    if internal and request.headers.get("host") == internal:
+        return
+    require_owner(request)
+
+
 # ------------------------------------------------------------------
 # Accounts (Google sign-in)
 # ------------------------------------------------------------------
@@ -216,6 +243,7 @@ async def me(request: Request):
         "google_enabled": settings.google_enabled,
         "user": {k: session.get(k) for k in ("email", "name", "picture")}
         if signed_in else None,
+        "is_owner": _is_owner(session),
     }
 
 
@@ -497,7 +525,7 @@ class ImportCSVRequest(BaseModel):
     csv_path: str
 
 
-@app.post("/bets/import")
+@app.post("/bets/import", dependencies=[Depends(require_owner)])
 async def import_csv(
     req: ImportCSVRequest,
     uid: str = Depends(get_uid),
@@ -1066,7 +1094,7 @@ async def nfl_placed_undo(bet_id: int, uid: str = Depends(get_uid)):
     return {"deleted": bet_id}
 
 
-@app.post("/nfl/settle")
+@app.post("/nfl/settle", dependencies=[Depends(require_maintenance)])
 async def nfl_settle(season: Optional[int] = None, week: Optional[int] = None,
                      regrade: bool = False):
     """Settle against nflverse actuals: one named week, or every pending one.
@@ -1128,7 +1156,7 @@ async def nfl_settle(season: Optional[int] = None, week: Optional[int] = None,
             "PUSH": total("PUSH"), "VOID": total("VOID")}
 
 
-@app.post("/nfl/picks/purge-late")
+@app.post("/nfl/picks/purge-late", dependencies=[Depends(require_maintenance)])
 async def nfl_purge_late(season: Optional[int] = None, week: Optional[int] = None,
                          apply: bool = False):
     """Delete picks recorded after their own game started. Dry run by default.
@@ -1158,7 +1186,7 @@ async def nfl_game_record(season: Optional[int] = None):
     return await nfl_tracking.game_model_record(season)
 
 
-@app.post("/nfl/games/settle")
+@app.post("/nfl/games/settle", dependencies=[Depends(require_maintenance)])
 async def nfl_game_settle(season: Optional[int] = None, week: Optional[int] = None):
     """Attach final scores to game predictions whose games have finished."""
     try:
@@ -1223,7 +1251,7 @@ async def picks_parlay_record(since: Optional[str] = None):
     return await asyncio.to_thread(tracking.parlay_track_record, since)
 
 
-@app.post("/picks/resolve")
+@app.post("/picks/resolve", dependencies=[Depends(require_maintenance)])
 async def picks_resolve():
     """Settle any unresolved picks from before today against actual results.
     Also runs automatically after each daily screen warm-up.
@@ -1237,7 +1265,7 @@ async def picks_resolve():
     return {**picks, "parlays": cards}
 
 
-@app.post("/picks/regenerate-today")
+@app.post("/picks/regenerate-today", dependencies=[Depends(require_maintenance)])
 async def picks_regenerate_today():
     """Replace today's still-pending picks with the current live board for each
     screen — forces the recorded picks to match the latest slate right away
@@ -1247,7 +1275,7 @@ async def picks_regenerate_today():
     return await asyncio.to_thread(tracking.regenerate_today)
 
 
-@app.post("/picks/reresolve-voids")
+@app.post("/picks/reresolve-voids", dependencies=[Depends(require_maintenance)])
 async def picks_reresolve_voids(since: Optional[str] = None, dry_run: bool = False):
     """Repair picks frozen as VOID by re-checking them against the box score.
 
@@ -1270,7 +1298,7 @@ class BackfillRequest(BaseModel):
     screens: list[str] = ["hr", "batter"]
 
 
-@app.post("/picks/backfill")
+@app.post("/picks/backfill", dependencies=[Depends(require_maintenance)])
 async def picks_backfill(req: BackfillRequest):
     """Retroactively generate and settle picks for a past date range using
     as-of stats. Runs in a background thread; poll /picks/backfill/status."""

@@ -121,8 +121,12 @@ class Settings(BaseSettings):
     # The account that inherits what was recorded before accounts existed: the
     # ownerless placed bets, and the bets under these old anonymous uids
     # (comma-separated, most current first).
+    # Also the only account allowed to run maintenance on the shared picks.
     owner_email: str = ""
     owner_legacy_uids: str = ""
+    # The Host the in-cluster jobs address this service by; see
+    # api.require_maintenance. Must never be a name the ingress routes.
+    internal_host: str = ""
 
     # MCP server is single-user (runs on the operator's machine), so it uses
     # a fixed user_id rather than HTTP sessions.

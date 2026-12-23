@@ -72,7 +72,7 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 
 ## Conventions
 
-- One `BetDatabase` interface; implement new queries in both `db/sqlite.py` and `db/postgres.py`. Every user-owned query carries the session `uid` from `get_uid`: `google:<sub>` for a signed-in account, or an anonymous per-browser id when Google sign-in isn't configured. The pick boards are public and take no uid.
+- One `BetDatabase` interface; implement new queries in both `db/sqlite.py` and `db/postgres.py`. Every user-owned query carries the session `uid` from `get_uid`: `google:<sub>` for a signed-in account, or an anonymous per-browser id when Google sign-in isn't configured. The pick boards are public and take no uid. A route that rewrites the shared pick record depends on `require_maintenance` (the owner, or the in-cluster cronjobs).
 - Chat Anthropic keys are supplied per request by each visitor; no server-side key in the chart.
 - Screen thresholds are backed by measurement: hypotheses, variants and results are recorded in EXPERIMENTS.md / EXPERIMENTS_NFL.md. Rerun the backtest and record results there before changing defaults.
 - `data/odds/` is written by CI; don't hand-edit or delete snapshots (odds are not retrievable after the fact).

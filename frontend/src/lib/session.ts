@@ -14,7 +14,7 @@ export async function loadSession(): Promise<void> {
     session.set(await getMe());
   } catch {
     // Backend unreachable: let the page load and report that itself.
-    session.set({ google_enabled: false, user: null });
+    session.set({ google_enabled: false, user: null, is_owner: false });
   }
 }
 

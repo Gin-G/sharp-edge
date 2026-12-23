@@ -466,8 +466,13 @@ the same or better long-run rate.
 Persisted picks carry the rules that were live when they were written, so the
 track record mixes generations after any change.
 
+Only the owner can start one: "Rebuild history" on the site when signed in, or
+from a shell with cluster access, by the service's in-cluster name:
+
 ```bash
-curl -X POST https://sharp-edge.nickknows.net/api/picks/backfill \
+kubectl port-forward -n sharp-edge svc/sharp-edge-backend 8000 &
+curl -X POST http://localhost:8000/picks/backfill \
+  -H 'host: sharp-edge-backend:8000' \
   -H 'content-type: application/json' \
   -d '{"start":"2026-04-01","screens":["batter"]}'
 
