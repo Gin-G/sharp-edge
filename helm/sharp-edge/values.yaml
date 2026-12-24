@@ -5,7 +5,7 @@ frontend:
   enabled: true
   image:
     repository: ncging/sharp-edge-frontend
-    tag: "8ff2a12"
+    tag: "6f901ba"
     pullPolicy: Always
   replicas: 1
   port: 80
@@ -21,7 +21,7 @@ backend:
   enabled: true
   image:
     repository: ncging/sharp-edge-backend
-    tag: "8ff2a12"
+    tag: "6f901ba"
     pullPolicy: Always
   replicas: 1
   port: 8000
