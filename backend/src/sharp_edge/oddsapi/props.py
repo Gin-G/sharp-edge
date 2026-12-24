@@ -29,8 +29,10 @@ import httpx
 
 from .client import (
     MLB_MARKETS,
+    NBA_MARKETS,
     NFL_MARKETS,
     SPORT_MLB,
+    SPORT_NBA,
     SPORT_NFL,
     OddsAPI,
     OddsAPIQuotaExhausted,
@@ -235,6 +237,13 @@ async def nfl_slate(api: OddsAPI, target: Optional[date] = None) -> dict:
     from ..nfl.names import norm_name
 
     return await slate_props(api, SPORT_NFL, NFL_MARKETS, norm_name, target)
+
+
+async def nba_slate(api: OddsAPI, target: Optional[date] = None) -> dict:
+    """Today's player props, every book."""
+    from ..nfl.names import norm_name
+
+    return await slate_props(api, SPORT_NBA, NBA_MARKETS, norm_name, target)
 
 
 def hit_odds(slate: dict, book: str) -> dict[str, dict]:

@@ -9,63 +9,39 @@ import re
 from typing import Optional
 
 
-# Maps FanDuel marketType codes to canonical market categories.
-# Checked against leg.market_type values captured from the API.
-MARKET_TYPE_MAP = {
-    # Moneyline
-    "MONEY_LINE": "moneyline",
-    "MATCH_LINES": "moneyline",
-    "TO_WIN_MATCH": "moneyline",
-    # Spread / run line
-    "HANDICAP": "spread",
-    "SPREAD": "spread",
-    "ASIAN_HANDICAP": "spread",
-    "RUN_LINE": "spread",
-    # Totals
-    "TOTAL_POINTS": "totals",
-    "TOTAL_RUNS": "totals",
-    "TOTAL_GOALS": "totals",
-    "OVER_UNDER": "totals",
-    "ALTERNATIVE_TOTAL_RUNS": "totals",
-    # Hits
-    "PLAYER_TO_RECORD_A_HIT": "hits",
-    "PLAYER_HITS": "hits",
-    # Total bases
-    "TO_RECORD_2+_TOTAL_BASES": "total_bases",
-    "TO_RECORD_3+_TOTAL_BASES": "total_bases",
-    "TO_RECORD_4+_TOTAL_BASES": "total_bases",
-    "TOTAL_BASES": "total_bases",
-    "PLAYER_TOTAL_BASES": "total_bases",
-    # Home runs
-    "HOME_RUN": "home_run",
-    "BATTER_HOME_RUN": "home_run",
-    "PLAYER_HOME_RUN": "home_run",
-    # Touchdowns
-    "ANYTIME_TOUCHDOWN_SCORER": "anytime_td",
-    "FIRST_TOUCHDOWN_SCORER": "anytime_td",
-    # Strikeouts
-    "PITCHER_STRIKEOUTS": "strikeouts",
-    "STRIKEOUTS": "strikeouts",
-    "PLAYER_STRIKEOUTS": "strikeouts",
-    # Stolen bases
-    "STOLEN_BASE": "stolen_bases",
-    "PLAYER_STOLEN_BASES": "stolen_bases",
-    # Basketball props
-    "THREE_POINTERS_MADE": "three_pointers",
-    "PLAYER_THREES": "three_pointers",
-    "PLAYER_POINTS_REBOUNDS_ASSISTS": "pra_combo",
-    "PLAYER_PRA": "pra_combo",
-    # Yardage props
-    "RECEIVING_YARDS": "yardage_props",
-    "RUSHING_YARDS": "yardage_props",
-    "PASSING_YARDS": "yardage_props",
-    "PLAYER_RECEPTIONS": "yardage_props",
-}
+# FanDuel's marketType codes, matched in order. Patterns rather than a list of
+# codes: the same bet arrives under dozens of them (a tier suffix, a player slot
+# letter, an ALT_ prefix, the threshold spelled into the name), and the list
+# this replaced sent touchdowns, home runs, spreads and every alternate yardage
+# line to "other". Checked against every code in the live bet history.
+_MARKET_PATTERNS = [(re.compile(p), name) for p, name in (
+    # Season-long and outright bets, before the words inside them can match.
+    (r"REGULAR_SEASON|WINNER|OUTRIGHT|FIRST_LOSS|LEADER|_MVP", "futures"),
+    (r"MONEY_LINE|MATCH_LINES|TO_WIN_MATCH|WIN-DRAW-WIN", "moneyline"),
+    (r"TOUCHDOWN_SCORER|TO_SCORE_\d\+_TOUCHDOWNS|ANYTIME_TD", "anytime_td"),
+    (r"PASSING_(TOUCHDOWNS|TDS)", "passing_tds"),
+    (r"HOME_RUN", "home_run"),
+    (r"TOTAL_BASES", "total_bases"),
+    (r"HITS\+RUNS\+RBIS", "hits_runs_rbis"),
+    (r"RECORD_A_HIT|PLAYER_HITS|TO_RECORD_\d\+_HITS", "hits"),
+    (r"STRIKEOUTS?", "strikeouts"),
+    (r"STOLEN_BASE", "stolen_bases"),
+    # Any sum of points, rebounds and assists.
+    (r"(PTS|POINTS|REB|REBOUNDS)_(\+_)?(REB|REBOUNDS|AST|ASSISTS)|_PRA$", "pra_combo"),
+    (r"THREES|THREE_POINTERS|3_POINT", "three_pointers"),
+    (r"YARDS|YDS|RECEPTIONS|CATCH_A_PASS|RECEIVER_PROPS", "yardage_props"),
+    (r"REBOUNDS", "rebounds"),
+    (r"ASSISTS", "assists"),
+    (r"^PLAYER_[A-Z]_.*POINTS|TO_SCORE_\d+\+_POINTS|^PLAYER_POINTS", "points"),
+    (r"HANDICAP|SPREAD|RUN_LINE", "spread"),
+    (r"TOTAL|OVER/UNDER|OVER_UNDER", "totals"),
+)]
 
 
 def categorize_market_type(market_type_code: str) -> str:
     """Map a FanDuel marketType code to a canonical market category."""
-    return MARKET_TYPE_MAP.get(market_type_code.upper(), "other")
+    code = (market_type_code or "").upper()
+    return next((name for pat, name in _MARKET_PATTERNS if pat.search(code)), "other")
 
 
 def get_leg_markets(bet: dict) -> set[str]:
@@ -79,9 +55,14 @@ def get_leg_markets(bet: dict) -> set[str]:
         return set()
     markets = set()
     for leg in legs:
-        mt = leg.get("market_type", "")
-        if mt:
-            markets.add(categorize_market_type(mt))
+        if not isinstance(leg, dict):
+            continue        # a CSV import's legs are plain strings
+        # DraftKings legs carry the market's name but no code.
+        mt = leg.get("market_type") or ""
+        market = categorize_market_type(mt) if mt else "other"
+        if market == "other" and leg.get("market"):
+            market = categorize_market(leg["market"])
+        markets.add(market)
     return markets
 
 
@@ -95,21 +76,22 @@ def categorize_market(bet_info: str) -> str:
         return "unknown"
     info = bet_info.lower()
 
-    if "moneyline" in info or "money line" in info:
-        return "moneyline"
-    if "spread" in info:
-        return "spread"
-    if any(kw in info for kw in ("total runs", "total points", "over ", "under ")):
-        return "totals"
+    # Player markets first: "Over 5.5 rebounds" is a rebounds bet, and only an
+    # over with no player stat in it is a game total.
+    if any(kw in info for kw in ("passing td", "passing touchdown")):
+        return "passing_tds"
+    if any(kw in info for kw in ("touchdown", "score anytime", "anytime td", "td scorer")):
+        return "anytime_td"
     if "home run" in info:
         return "home_run"
-    if any(kw in info for kw in ("touchdown", "score anytime", "anytime td")):
-        return "anytime_td"
-    if "record a hit" in info:
+    if "hits + runs" in info:
+        return "hits_runs_rbis"
+    if "record a hit" in info or "player hits" in info:
         return "hits"
     if "total bases" in info:
         return "total_bases"
-    if "pts + reb + ast" in info or "points + rebounds" in info:
+    if any(kw in info for kw in ("pts + reb", "pts + ast", "reb + ast", "points + rebounds",
+                                 "points + assists", "rebounds + assists")):
         return "pra_combo"
     if "strikeout" in info:
         return "strikeouts"
@@ -117,8 +99,19 @@ def categorize_market(bet_info: str) -> str:
         return "yardage_props"
     if "stolen base" in info:
         return "stolen_bases"
-    if "three pointer" in info:
+    if any(kw in info for kw in ("three pointer", "three-pointer", "made threes")):
         return "three_pointers"
+    if "rebounds" in info:
+        return "rebounds"
+    if "assists" in info:
+        return "assists"
+    if "moneyline" in info or "money line" in info:
+        return "moneyline"
+    if any(kw in info for kw in ("spread", "run line", "puck line")):
+        return "spread"
+    if any(kw in info for kw in ("total runs", "total points", "total goals",
+                                 "over ", "under ")):
+        return "totals"
     return "other"
 
 

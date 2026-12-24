@@ -122,11 +122,11 @@ cnpg:
 # hours rather than the next morning. See templates/nfl-refresh-cronjob.yaml.
 nflRefresh:
   enabled: true
-  # Every four hours. The depth chart republishes about twice a day and the
-  # official injury report arrives team by team through the week, so the
-  # cadence is set by the feeds rather than by the games. The availability
-  # fetch caches for two hours behind this, so nothing here is wasted.
-  schedule: "0 */4 * * *"
+  # Every four hours for the feeds: the depth chart republishes about twice a
+  # day and the injury report arrives team by team through the week. The extra
+  # runs land just before the usual kickoffs (1pm, 4pm and 8pm Eastern, summer
+  # and winter time) so the last line archived is close to the closing one.
+  schedule: "45 0,4,8,12,16,17,19,20,23 * * *"
   image: curlimages/curl:8.11.1
 nflSettle:
   enabled: true
@@ -134,6 +134,18 @@ nflSettle:
   # exact hour is not guaranteed, so this runs every day and relies on the
   # endpoint being idempotent rather than on picking the right day.
   schedule: "0 13 * * *"
+  image: curlimages/curl:8.11.1
+# The NBA board: refreshed every half hour from noon Eastern to the last tip, so
+# every line's closing price is on record, then settled overnight.
+nba:
+  enabled: true
+  refreshSchedule: "*/30 16-23,0-3 * * *"
+  settleSchedule: "0 9 * * *"
+  image: curlimages/curl:8.11.1
+# Pulls new bets for every account whose sportsbook login can renew itself.
+betSync:
+  enabled: true
+  schedule: "30 12 * * *"
   image: curlimages/curl:8.11.1
 # Probes the API through the ingress after each deploy. See
 # templates/smoke-job.yaml.

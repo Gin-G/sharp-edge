@@ -855,3 +855,57 @@ export interface Me {
   /** May run maintenance on the shared picks. */
   is_owner: boolean;
 }
+
+// NBA board (GET /nba/screen).
+export interface NbaRow {
+  player: string; key: string; team: string; opp: string; home: boolean;
+  market: string; line: number; over: number; under: number;
+  projection: number; adjusted: number | null; role: number | null;
+  minutes: number; vacated_min: number; injury: string | null;
+  p_model: number; p_adj: number | null; p_market: number; overround: number;
+  side: 'OVER' | 'UNDER' | null; p_side: number | null; odds: number | null;
+  edge_pts: number | null; ev: number | null; pick: boolean; reason: string | null;
+  event: string; tipoff: string; fd_market_id: string | null; fd_selection_id?: number | null;
+}
+export interface NbaScreen {
+  date: string; rows: NbaRow[]; picks: NbaRow[];
+  card: { legs: NbaRow[]; decimal_odds: number | null; p: number | null; betslip_url: string | null };
+  injuries: { key: string; player: string; team: string; status: string | null; detail: string | null }[];
+  unmatched: string[]; labels: Record<string, string>;
+  rules: { min_edge_pts: number; max_edge_pts: number };
+  odds: { age_seconds: number | null; error: string | null }; built_at: number;
+}
+export interface NbaTally {
+  picks: number; wins: number; losses: number; pushes: number; voids: number; pending: number;
+  hit_rate: number | null; expected: number | null; units: number; roi: number | null;
+}
+export interface NbaPick {
+  pick_date: string; player: string; team: string; market: string; pick_side: string;
+  pick_line: number; pick_odds: number; pick_p: number; line: number; clv: number | null;
+  actual: number | null; result: string | null;
+}
+export interface NbaTrackRecord {
+  since: string; overall: NbaTally; by_market: Record<string, NbaTally>;
+  by_side: Record<string, NbaTally>;
+  clv: { picks: number; mean_pts: number | null; beat_close: number | null };
+  cards: {
+    won: number; settled: number; units: number;
+    recent: { date: string; result: string | null; decimal_odds: number;
+      legs: { player: string; market: string; pick_side: string; pick_line: number;
+        pick_odds: number; actual: number | null; result: string | null }[] }[];
+  };
+  lines: { lines: number; market: number; model: number; adjusted: number } | null;
+  recent: NbaPick[];
+}
+
+// Game lines across books (GET /odds/games).
+export interface BestSide { book: string; odds: number; line: number | null }
+export interface GameLineRow {
+  away: string; home: string; market: 'moneyline' | 'spread' | 'total';
+  quotes: { book: string; line: number | null; a: number; b: number }[];
+  best_a: BestSide | null; best_b: BestSide | null;
+  arb: { a: string; b: string; return_pct: number; stake_a_pct: number } | null;
+  middle: { a: string; a_line: number; a_odds: number; b: string; b_line: number;
+    b_odds: number; width: number; miss_cost_pct: number } | null;
+}
+export interface GameLines { sport: string; rows: GameLineRow[]; books: string[]; error: string | null }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { session } from '$lib/session';
-  import { getAuthStatus, getBooks, login, submitMfaCode, syncBets, importCsv } from '$lib/api';
+  import { getAuthStatus, getBooks, login, submitMfaCode, syncBets, disconnectBook, importCsv } from '$lib/api';
   import type { AuthStatus, BookInfo } from '$lib/types';
 
   // --- Books ---
@@ -150,6 +150,23 @@
     }
   }
 
+  let disconnecting = false;
+
+  async function handleDisconnect() {
+    disconnecting = true;
+    loginMsg = loginErr = syncMsg = syncErr = '';
+    try {
+      await disconnectBook(book);
+      authStatus = { authenticated: false };
+      bookList = bookList.map((b) => (b.key === book ? { ...b, authenticated: false } : b));
+      loginMsg = 'Disconnected. Bets already synced are kept.';
+    } catch (e) {
+      loginErr = e instanceof Error ? e.message : String(e);
+    } finally {
+      disconnecting = false;
+    }
+  }
+
   async function handleImport() {
     if (!csvPath.trim()) return;
     importLoading = true;
@@ -238,7 +255,8 @@
     {:else}
     <p class="text-xs text-slate-500">
       Credentials are sent directly to {activeBook?.name ?? 'FanDuel'}'s session API
-      and not stored. A successful login pulls your settled bets straight away.
+      and not stored. A successful login pulls your settled bets straight away, then
+      once a day for as long as the session can renew itself or until you disconnect.
     </p>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -281,6 +299,9 @@
       {#if authStatus.authenticated}
         <button class="btn-ghost text-sm" on:click={handleSync} disabled={syncLoading}>
           {syncLoading ? 'Syncing…' : 'Sync now'}
+        </button>
+        <button class="btn-ghost text-sm" on:click={handleDisconnect} disabled={disconnecting || syncLoading}>
+          {disconnecting ? 'Disconnecting…' : 'Disconnect'}
         </button>
       {/if}
       {#if loginMsg}<span class="text-sm text-emerald-400">{loginMsg}</span>{/if}

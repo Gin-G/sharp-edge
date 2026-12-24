@@ -17,7 +17,7 @@ from typing import Optional
 
 from ..config import settings
 from .client import CACHE_TTL_SECONDS, OddsAPI, OddsAPIError
-from .props import mlb_slate, nfl_slate
+from .props import mlb_slate, nba_slate, nfl_slate
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 # stale entry detectable rather than merely old.
 _cache: dict[str, dict] = {}
 
-_FETCHERS = {"mlb": mlb_slate, "nfl": nfl_slate}
+_FETCHERS = {"mlb": mlb_slate, "nfl": nfl_slate, "nba": nba_slate}
 
 
 def configured() -> bool:

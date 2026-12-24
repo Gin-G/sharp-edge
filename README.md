@@ -58,6 +58,12 @@ sharp-edge-mcp
 | GET | `/bets/insights` | AI-generated insights |
 | GET | `/nfl/screen` | This week's NFL prop board, priced |
 | GET | `/nfl/screen/status` | NFL board warm-up state |
+| GET | `/nfl/lines` | Archived NFL prop lines, first and last price |
+| GET | `/nba/screen` | Tonight's NBA prop board, picks and parlay |
+| GET | `/nba/track-record` | NBA picks graded, against results and the close |
+| GET | `/odds/games?sport=nba\|nfl` | Game lines at FanDuel and DraftKings, best price, arbitrage, middles |
+| POST | `/auth/{book}/logout` | Disconnect one sportsbook |
+| POST | `/nba/settle`, `/bets/sync-all` | Scheduled jobs (owner or in-cluster only) |
 | POST | `/chat` | Claude chat with tools |
 
 ## MCP Tools (Claude Desktop/Code)
@@ -121,8 +127,4 @@ python backend/scripts/calibrate_nfl.py
 
 ## TODO
 
-- [ ] NBA model (nba_api: PRA projections)
-- [ ] Record and settle NFL picks — the board has no track record yet
-- [ ] Archive NFL closing lines so the disagreement shrink can be fit, not guessed
-- [ ] Closing line value tracking
-- [ ] Scheduled sync (CronJob in K8s)
+The open list is in [IDEA.md](IDEA.md).

@@ -93,6 +93,102 @@ NFL_CARD_COLUMNS = (
     "created_at, result, legs_won, legs_settled, resolved_at"
 )
 
+# Every NFL main line on the board, whatever we thought of it: the opening quote
+# and the latest before kickoff. nfl_picks holds only what was suggested, which
+# cannot say how the shrink factors do on the rest.
+NFL_LINES_SCHEMA = """CREATE TABLE IF NOT EXISTS nfl_lines (
+    season INTEGER NOT NULL, week INTEGER NOT NULL,
+    player_key TEXT NOT NULL, market TEXT NOT NULL,
+    player TEXT, player_id TEXT, team TEXT, kickoff TEXT NOT NULL,
+    open_line DOUBLE PRECISION, open_over INTEGER, open_under INTEGER,
+    line DOUBLE PRECISION NOT NULL, over_odds INTEGER, under_odds INTEGER,
+    projection DOUBLE PRECISION, adjusted DOUBLE PRECISION, seen_at TEXT NOT NULL,
+    PRIMARY KEY (season, week, player_key, market)
+)"""
+NFL_LINE_COLUMNS = (
+    "season", "week", "player_key", "market", "player", "player_id", "team",
+    "kickoff", "open_line", "open_over", "open_under", "line", "over_odds",
+    "under_odds", "projection", "adjusted", "seen_at")
+
+
+def nfl_lines_upsert_sql(mark) -> str:
+    """Opening quote written once, the rest until kickoff. ``seen_at`` is the
+    current time, so it doubles as the test for that."""
+    cols = NFL_LINE_COLUMNS
+    sets = ", ".join(f"{c} = excluded.{c}" for c in cols[4:] if not c.startswith("open_"))
+    return (f"INSERT INTO nfl_lines ({', '.join(cols)}) "
+            f"VALUES ({', '.join(mark(i + 1) for i in range(len(cols)))}) "
+            f"ON CONFLICT (season, week, player_key, market) DO UPDATE SET {sets} "
+            "WHERE nfl_lines.kickoff > excluded.seen_at")
+
+
+#: A Pikkit CSV row for a bet the book's own sync also brought in. The two have
+#: different ids, so nothing else would stop it counting twice. Same book,
+#: stake and price, placed within two minutes.
+_DUPLICATE_IMPORT = """DELETE FROM bets WHERE user_id = {u} AND source = 'pikkit'
+    AND EXISTS (SELECT 1 FROM bets s WHERE s.user_id = bets.user_id
+        AND s.source <> 'pikkit'
+        AND lower(substr(s.sportsbook, 1, 6)) = lower(substr(bets.sportsbook, 1, 6))
+        AND abs(s.stake - bets.stake) < 0.005
+        AND abs(coalesce(s.odds, 0) - coalesce(bets.odds, 0)) < 0.02
+        AND abs({gap}) < 120)"""
+
+
+# Every NBA player line FanDuel posted, picked or not (nba/tracking.py). The
+# line_* columns are the latest seen before tip-off, so once the game starts
+# they are the close; pick_* is the bet as first recommended and never moves.
+# Dates are TEXT in both backends, written through iso_utc.
+NBA_LINE_FIELDS = (
+    ("pick_date", "TEXT NOT NULL"), ("player_key", "TEXT NOT NULL"),
+    ("market", "TEXT NOT NULL"), ("player", "TEXT"), ("player_id", "TEXT"),
+    ("team", "TEXT"), ("event", "TEXT"), ("tipoff", "TEXT NOT NULL"),
+    ("open_line", "DOUBLE PRECISION"), ("open_over", "INTEGER"),
+    ("open_under", "INTEGER"), ("line", "DOUBLE PRECISION NOT NULL"),
+    ("over_odds", "INTEGER"), ("under_odds", "INTEGER"),
+    ("projection", "DOUBLE PRECISION"), ("p_model", "DOUBLE PRECISION"),
+    ("p_adj", "DOUBLE PRECISION"),
+    ("p_market", "DOUBLE PRECISION"), ("pick_side", "TEXT"),
+    ("pick_line", "DOUBLE PRECISION"), ("pick_odds", "INTEGER"),
+    ("pick_p", "DOUBLE PRECISION"), ("pick_edge", "DOUBLE PRECISION"),
+    ("picked_at", "TEXT"), ("on_card", "INTEGER NOT NULL DEFAULT 0"),
+    ("actual", "DOUBLE PRECISION"), ("result", "TEXT"), ("settled_at", "TEXT"),
+)
+NBA_LINES_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS nba_lines (\n    "
+    + ",\n    ".join(f"{n} {t}" for n, t in NBA_LINE_FIELDS)
+    + ",\n    PRIMARY KEY (pick_date, player_key, market)\n)"
+)
+NBA_LINE_COLUMNS = ", ".join(n for n, _ in NBA_LINE_FIELDS)
+#: What a board writes: everything up to picked_at.
+NBA_WRITE_COLUMNS = tuple(n for n, _ in NBA_LINE_FIELDS[:24])
+_NBA_ONCE = ("open_line", "open_over", "open_under", "pick_side", "pick_line",
+             "pick_odds", "pick_p", "pick_edge", "picked_at")
+
+
+def nba_upsert_sql(mark) -> str:
+    """The upsert both backends run. ``mark(i)`` is the i-th placeholder; the
+    one after the last column is the current time.
+
+    The open_* columns are written once. The pick_* columns are too, as a
+    group: the pick is whatever was recommended first, so its price can be
+    compared with the close."""
+    cols = NBA_WRITE_COLUMNS
+    sets = []
+    for c in cols[3:]:
+        if c.startswith("open_"):
+            continue
+        if c in _NBA_ONCE:
+            sets.append(f"{c} = CASE WHEN nba_lines.picked_at IS NULL "
+                        f"THEN excluded.{c} ELSE nba_lines.{c} END")
+        else:
+            sets.append(f"{c} = excluded.{c}")
+    return (f"INSERT INTO nba_lines ({', '.join(cols)}) "
+            f"VALUES ({', '.join(mark(i + 1) for i in range(len(cols)))}) "
+            f"ON CONFLICT (pick_date, player_key, market) DO UPDATE SET {', '.join(sets)} "
+            f"WHERE nba_lines.settled_at IS NULL "
+            f"AND nba_lines.tipoff > {mark(len(cols) + 1)}")
+
+
 # Every model_picks column except `metrics` — see BetDatabase.list_picks.
 PICK_COLUMNS = (
     "screen, pick_date, batter_id, batter, team, pitcher_id, opposing_pitcher, "
@@ -162,7 +258,24 @@ class BetDatabase(ABC):
     async def set_sync_state(self, user_id: str, key: str, value: str) -> None: ...
 
     @abstractmethod
+    async def list_sync_state(self, key: str) -> list[tuple[str, str]]:
+        """``(user_id, value)`` for every user with a non-empty ``key``."""
+
+    @abstractmethod
     async def import_pikkit_csv(self, user_id: str, csv_path: str) -> int: ...
+
+    @abstractmethod
+    async def drop_duplicate_imports(self, user_id: str) -> int:
+        """Remove this user's CSV rows that a book sync also brought in.
+
+        Two real bets on the same thing at different books both stay: that is
+        two stakes and two results."""
+
+    @abstractmethod
+    async def upsert_nfl_lines(self, rows: list[dict]) -> None: ...
+
+    @abstractmethod
+    async def list_nfl_lines(self, season: int, week: Optional[int] = None) -> list[dict]: ...
 
     # ------------------------------------------------------------------
     # Model pick tracking — daily screen picks vs actual outcomes.
@@ -440,6 +553,30 @@ class BetDatabase(ABC):
         self, bet_id: int, result: str, legs_won: int, legs_settled: int,
         settled_decimal: Optional[float]
     ) -> None: ...
+
+    # ------------------------------------------------------------------
+    # NBA player lines (nba/tracking.py). Shared, like the other boards.
+    # ------------------------------------------------------------------
+
+    @abstractmethod
+    async def upsert_nba_lines(self, rows: list[dict], now: str) -> None:
+        """Record a board. A row whose game has started, or that has settled,
+        is left alone; see ``nba_upsert_sql`` for what is written once."""
+
+    @abstractmethod
+    async def list_nba_lines(
+        self, since: Optional[str] = None, until: Optional[str] = None,
+        picks_only: bool = False, unsettled_only: bool = False,
+    ) -> list[dict]: ...
+
+    @abstractmethod
+    async def set_nba_card(self, pick_date: str, legs: list[tuple[str, str]]) -> bool:
+        """Mark ``(player_key, market)`` picks as the day's parlay. Returns
+        False, changing nothing, if the day already has one."""
+
+    @abstractmethod
+    async def settle_nba_lines(self, rows: list[dict], now: str) -> None:
+        """Write ``actual`` and ``result`` for rows carrying their key."""
 
     @abstractmethod
     async def delete_picks(

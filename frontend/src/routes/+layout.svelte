@@ -6,7 +6,7 @@
   import SignIn from '$lib/components/SignIn.svelte';
   import { session, loadSession } from '$lib/session';
 
-  // Everything else (the MLB and NFL boards) is public.
+  // Everything else (the MLB, NFL and NBA boards) is public.
   const PERSONAL = ['/', '/calendar', '/chat', '/settings'];
   $: personal = PERSONAL.includes($page.url.pathname.replace(/(.)\/$/, '$1'));
 

@@ -231,8 +231,8 @@ class DraftKingsClient:
             "sportsbook": "DraftKings",
             "bet_type": _bet_type(raw, len(legs_info)),
             "status": status,
-            "odds": _to_num(_first(raw, "americanOdds", "oddsAmerican",
-                                   "displayOdds", "odds", "price")),
+            "odds": _to_decimal(_first(raw, "americanOdds", "oddsAmerican",
+                                       "displayOdds", "odds", "price")),
             "closing_line": None,
             "ev": None,
             "stake": float(stake),
@@ -350,6 +350,18 @@ def _to_num(value):
         return float(str(value).replace("$", "").replace(",", "").replace("+", ""))
     except (TypeError, ValueError):
         return None
+
+
+def _to_decimal(value) -> Optional[float]:
+    """The ``odds`` column is decimal at every book. DraftKings writes
+    American, and no American price sits between -100 and +100, so anything in
+    that range is decimal already."""
+    n = _to_num(str(value).replace("\u2212", "-") if value is not None else None)
+    if n is None:
+        return None
+    if abs(n) < 100:
+        return n
+    return round(1 + (n / 100 if n > 0 else 100 / -n), 4)
 
 
 def _bet_type(raw: dict, leg_count: int) -> str:

@@ -1,4 +1,4 @@
-import type { Me, Stats, BreakdownRow, CalendarDay, ChatMessage, AuthStatus, InsightsResponse, BatterScreen, HomerScreen, TrackRecord, ParlayRecord, NflScreen, NflTrackRecord, NflGameRecord, NflRecommendations, NflPlacedRecord, NflPaperRecord, NflPlaceRequest, BookInfo, BookQuote } from './types';
+import type { Me, Stats, BreakdownRow, CalendarDay, ChatMessage, AuthStatus, InsightsResponse, BatterScreen, HomerScreen, TrackRecord, ParlayRecord, NflScreen, NflTrackRecord, NflGameRecord, NflRecommendations, NflPlacedRecord, NflPaperRecord, NflPlaceRequest, BookInfo, BookQuote, NbaScreen, NbaTrackRecord, GameLines } from './types';
 
 const BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8000';
 
@@ -215,6 +215,11 @@ export function syncBets(
   return req(`/bets/sync?book=${encodeURIComponent(book)}`, { method: 'POST' });
 }
 
+/** Forget this book's session. Bets already pulled in stay. */
+export function disconnectBook(book: string): Promise<unknown> {
+  return req(`/auth/${encodeURIComponent(book)}/logout`, { method: 'POST' });
+}
+
 // --- Multi-book odds ---
 
 /** Every book's price for a sport's props, through the aggregator.
@@ -243,6 +248,19 @@ export function importCsv(csvPath: string): Promise<{ status: string; bets_impor
     method: 'POST',
     body: JSON.stringify({ csv_path: csvPath }),
   });
+}
+
+export function getNbaScreen(force = false): Promise<NbaScreen> {
+  return req<NbaScreen>(`/nba/screen${force ? '?force=true' : ''}`);
+}
+
+export function getNbaTrackRecord(): Promise<NbaTrackRecord> {
+  return req<NbaTrackRecord>('/nba/track-record');
+}
+
+/** Game lines at FanDuel and DraftKings side by side. */
+export function getGameLines(sport: 'nba' | 'nfl'): Promise<GameLines> {
+  return req<GameLines>(`/odds/games?sport=${sport}`);
 }
 
 export function getNflScreen(force = false): Promise<NflScreen> {

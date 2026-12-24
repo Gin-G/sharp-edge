@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Sharp Edge: sports betting analytics. Syncs bet history from the books (FanDuel; DraftKings in progress), runs daily MLB batter-hit and home-run screens and a weekly NFL prop board, tracks every pick to a settled outcome, and exposes it all to Claude via an in-app chat and an MCP server.
+Sharp Edge: sports betting analytics. Syncs bet history from the books (FanDuel; DraftKings in progress), runs daily MLB batter-hit and home-run screens, a daily NBA prop board and a weekly NFL one, tracks every pick to a settled outcome, and exposes it all to Claude via an in-app chat and an MCP server.
 
 Project status, goals and the open to-do list live in [IDEA.md](IDEA.md). The IdeaBRD tracker app reads and writes that file, so keep its YAML frontmatter (`status`, `progress`) and the `## Todos` checkbox list format intact when you edit it, and tick or add to-dos there when your change completes or creates one.
 
@@ -19,6 +19,8 @@ backend/src/sharp_edge/
   chat.py           /chat: Anthropic tool use over the same core functions
   batters.py, homers.py, lineup.py   MLB screens
   nfl/              NFL prop board: projections (from NFL-API), screen, gamemodel/gamesim, altparlay, tracking
+  nba/              NBA prop board: data (ESPN), odds (FanDuel), model, screen, tracking, backtest
+  shop.py           FanDuel vs DraftKings game lines: best price, arbitrage, middles
   fanduel/, draftkings/, oddsapi/    Book clients (FanDuel auth/odds; DK via browser; The Odds API aggregator)
   books.py, pricing.py, bundle.py, tracking.py, analysis.py
   db/               base.py interface + sqlite.py / postgres.py
@@ -26,7 +28,7 @@ backend/src/sharp_edge/
 backend/tests/      pytest suite
 backend/scripts/    Research/ops scripts: backtest_batters.py, snapshot_odds.py, calibrate_*.py, season_audit.py, role_lotto/, rung_study/
 data/odds/          Daily FanDuel odds snapshots (parquet), committed by CI
-frontend/src/       routes/ (mlb, nfl, calendar, chat, settings, ...), lib/ (api.ts, cache.ts, components/)
+frontend/src/       routes/ (mlb, nfl, nba, calendar, chat, settings, ...), lib/ (api.ts, cache.ts, components/)
 helm/sharp-edge/    Chart: backend (+ pybaseball cache PVC), frontend, CNPG, ExternalSecret, ingress/middleware, NFL refresh/settle CronJobs, post-deploy smoke Job
 test.py, test_hr.py CLIs that print the batter / HR screens (not tests)
 ```
@@ -68,7 +70,7 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 - Push to `main` touching `backend/**`, `frontend/**` or `build.yml` runs `.github/workflows/build.yml`: pytest, then build/push both images tagged with the 7-char SHA (frontend built with the production `VITE_API_BASE`), then `yq` writes `.backend.image.tag` / `.frontend.image.tag` in `helm/sharp-edge/values.yaml` (fetch, reset, write, push, 3 retries). Secrets: `DOCKER_USER`, `DOCKER_PW`.
 - ArgoCD rolls the chart out; the Application manifest is not in this repo (README: "Deploy via ArgoCD or helm install").
 - After each sync ArgoCD runs `templates/smoke-job.yaml` in the cluster, probing the API through Traefik (`/health`, screen status, `/picks/track-record`). A failure marks the sync failed but does not roll back or fail anything in GitHub; read it with `kubectl logs -n sharp-edge job/sharp-edge-smoke`. It does not cover Cloudflare or the tunnel.
-- Scheduled/manual research jobs: `snapshot-odds.yml` (6 passes a day in MLB season, commits to `data/odds/`), `backtest-batters.yml` (manual; build/eval/sweep, results in job summary). In-cluster CronJobs: NFL refresh every 4h, NFL settle 13:00 UTC.
+- Scheduled/manual research jobs: `snapshot-odds.yml` (6 passes a day in MLB season, commits to `data/odds/`), `backtest-batters.yml` (manual; build/eval/sweep, results in job summary). In-cluster CronJobs: NFL refresh every 4h plus just before kickoffs, NFL settle 13:00 UTC, NBA refresh every 30 min from 16:00 to 03:30 UTC, NBA settle 09:00 UTC, bet sync 12:30 UTC.
 
 ## Conventions
 
@@ -83,6 +85,8 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 - Keep `DRAFTKINGS_HEADLESS=false`; Akamai blocks headless Chromium. Don't switch the Dockerfile CMD to `xvfb-run` (hangs as PID 1).
 - Backend needs ~4Gi for a cold Statcast scrape; the pybaseball cache PVC avoids repeating it.
 - NFL projections regress to the mean and lines don't, so raw "projection minus line" gaps are mostly artefact; see EXPERIMENTS_NFL.md before touching the NFL screen.
+- NBA.com's stats API timed out or refused every request from the dev machine; NBA data is ESPN's public API. FanDuel's NBA page also lists simulated games, which `nba/odds.py` drops by exact club name.
+- NBA picks are unproven against prices; read EXPERIMENTS_NBA.md before changing the pick rule.
 - `snapshot-odds.yml` and the build bump both push to `main`; pull before pushing.
 
 ## Other docs
@@ -90,5 +94,6 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 - [README.md](README.md): architecture, API endpoints, MCP tools, NFL props notes
 - [EXPERIMENTS.md](EXPERIMENTS.md): batter screen hypotheses, backtest how-to and results
 - [EXPERIMENTS_NFL.md](EXPERIMENTS_NFL.md): NFL board measurement
+- [EXPERIMENTS_NBA.md](EXPERIMENTS_NBA.md): NBA projection test, pick rule, what is unproven
 - [DRAFTKINGS.md](DRAFTKINGS.md): why DraftKings runs in a real browser, ops notes, limits
 - [claude_prompt_80626.md](claude_prompt_80626.md): an older hand-off prompt for running the batter backtest

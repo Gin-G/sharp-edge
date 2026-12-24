@@ -1,6 +1,6 @@
 ---
 status: active
-progress: 65
+progress: 80
 ---
 
 # Sharp Edge
@@ -32,15 +32,17 @@ HTML comments are stripped on read, so this block never reaches the board.
 -->
 
 Sports betting analytics platform: syncs bet history from the books, runs daily
-MLB screens (batter hits, home runs) and a weekly NFL prop board, tracks every
+MLB screens (batter hits, home runs), a daily NBA prop board and a weekly NFL one, tracks every
 pick to a settled outcome, and exposes the whole thing to Claude via chat and
 MCP. Svelte + FastAPI, SQLite for dev and CloudNativePG in prod, deployed to
 K3s at sharp-edge.nickknows.net.
 
 The NFL side reuses the nfl_projections model already running in NFL-API and
-prices it against FanDuel's board; see EXPERIMENTS_NFL.md. Next big push is
-breaking the FanDuel-only assumption: a sportsbook provider interface with
-DraftKings first, then line shopping across books.
+prices it against FanDuel's board; see EXPERIMENTS_NFL.md. The NBA board has its
+own projections and is unproven against FanDuel's prices until its record fills
+in; see EXPERIMENTS_NBA.md. Game lines are compared between FanDuel and
+DraftKings. Next: check DraftKings sync with a real account, and get MLB lineups
+before first pitch when the season starts.
 
 ## Todos
 
@@ -75,19 +77,21 @@ DraftKings first, then line shopping across books.
 - [x] Bet-slip link opens the FanDuel app directly (account host, no state subdomain)
 - [x] Google sign-in: each account sees only its own dashboard, calendar, chat and placed bets; the pick boards stay public
 - [ ] Bullpen quality and lineup slot as batter-screen features — lineup slot is now the largest thing the model can't see
-- [ ] Extract a Sportsbook provider interface from the FanDuel client (auth, history sync, odds, balance)
-- [ ] DraftKings integration: login/session handling, bet history sync, canonical schema mapping
-- [ ] Normalize book-specific market and bet-type codes into the shared MARKET_TYPE_MAP
-- [ ] Multi-book account management in Settings (connect, refresh, disconnect per book)
+- [x] Extract a Sportsbook provider interface from the FanDuel client (auth, history sync, odds, balance)
+- [ ] DraftKings: login, sync and schema mapping are built but have never been tried with a real account
+- [x] Normalize book-specific market and bet-type codes into the shared MARKET_TYPE_MAP
+- [x] Multi-book account management in Settings (connect, refresh, disconnect per book)
+- [ ] Judge the NBA picks once a few hundred have settled: beat the closing price or retire them (EXPERIMENTS_NBA.md)
+- [ ] Add an ODDS_API_KEY in production so player props compare across books too; game lines already do without one
 - [ ] BetMGM integration
 - [ ] Caesars and ESPN Bet integrations
-- [ ] Line shopping: pull the same market across connected books and surface the best price
-- [ ] Attach live odds to each screen pick so the track record reports ROI, not just hit rate
-- [ ] Arbitrage and middling detection across books
-- [ ] Closing line value tracking
+- [x] Line shopping: pull the same market across connected books and surface the best price
+- [x] Attach live odds to each screen pick so the track record reports ROI, not just hit rate
+- [x] Arbitrage and middling detection across books
+- [ ] Closing line value for MLB picks (NBA and NFL records already report it)
 - [x] Kelly sizing on the card — quarter-Kelly stake shown with the parlay price
-- [ ] Scheduled sync as a K8s CronJob instead of startup-only warm-up
-- [ ] NBA model: nba_api PRA projections
+- [x] Scheduled sync as a K8s CronJob instead of startup-only warm-up
+- [x] NBA prop board: points, rebounds, assists, threes and PRA projections from ESPN box scores, priced against FanDuel and settled daily
 - [x] Group the MLB screens behind one MLB tab with a screen dropdown, NFL alongside it
 - [x] NFL model integration reusing the existing nfl_data_py projections
 - [x] NFL prop board: yardage, receptions, anytime TD priced off NFL-API projections vs FanDuel lines
@@ -103,9 +107,9 @@ DraftKings first, then line shopping across books.
 - [ ] Close the weekly stale window: the upcoming week's projections are the August season board until that Wednesday's run overwrites them
 - [ ] Feed coaching scheme and offseason role change into the projections — they read last season's usage, so a player inheriting a vacated role keeps his backup rate (half the week-1 board)
 - [ ] Fix the tight-end projection bias (+22.5 yds in week 1) — the matchup factor multiplies an already-inflated number rather than correcting it
-- [ ] Archive NFL closing lines the way data/odds/ does for MLB, so the shrink factors can be fit instead of guessed
+- [x] Archive NFL closing lines the way data/odds/ does for MLB, so the shrink factors can be fit instead of guessed
 - [ ] Refit the passing-yards model — it runs 4-5pts overconfident and is off the card until it doesn't
-- [ ] Deduplicate bets across books so the same wager placed twice does not double-count P/L
+- [x] Deduplicate bets across books so the same wager placed twice does not double-count P/L
 
 ## The batter model is four features, and the missing one is at-bats
 

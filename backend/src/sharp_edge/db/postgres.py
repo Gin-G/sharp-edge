@@ -7,7 +7,10 @@ from typing import Optional
 
 import asyncpg
 
-from .base import (BetDatabase, NFL_ALT_PARLAY_COLUMNS, NFL_CARD_COLUMNS, NFL_PAPER_COLUMNS, NFL_PLACED_COLUMNS, NFL_GAME_ADDED_COLUMNS,
+from .base import (
+    NBA_LINE_COLUMNS, NBA_LINES_SCHEMA, NBA_WRITE_COLUMNS, nba_upsert_sql,
+    NFL_LINE_COLUMNS, NFL_LINES_SCHEMA, nfl_lines_upsert_sql, _DUPLICATE_IMPORT,
+   BetDatabase, NFL_ALT_PARLAY_COLUMNS, NFL_CARD_COLUMNS, NFL_PAPER_COLUMNS, NFL_PLACED_COLUMNS, NFL_GAME_ADDED_COLUMNS,
                    NFL_PICK_ADDED_COLUMNS,
                    NFL_PICK_COLUMNS,
                    NFL_SNAPSHOT_COLUMNS, PARLAY_COLUMNS, PICK_COLUMNS)
@@ -368,6 +371,8 @@ class PostgresDatabase(BetDatabase):
                     "DROP TABLE IF EXISTS sync_state CASCADE;"
                 )
             await conn.execute(SCHEMA)
+            await conn.execute(NBA_LINES_SCHEMA)
+            await conn.execute(NFL_LINES_SCHEMA)
             # CREATE TABLE IF NOT EXISTS will not alter a table that already
             # exists, so a column added after the fact needs this too.
             for name, pg_type, _ in NFL_PICK_ADDED_COLUMNS:
@@ -586,6 +591,82 @@ class PostgresDatabase(BetDatabase):
                 # asyncpg returns e.g. "INSERT 0 1"; 0 rows means conflict-skipped
                 inserted += int(status.rsplit(" ", 1)[-1])
         return inserted
+
+    async def list_sync_state(self, key: str) -> list[tuple[str, str]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT user_id, value FROM sync_state WHERE key = $1 AND value <> ''", key)
+        return [(r["user_id"], r["value"]) for r in rows]
+
+    async def drop_duplicate_imports(self, user_id: str) -> int:
+        async with self._pool.acquire() as conn:
+            tag = await conn.execute(_DUPLICATE_IMPORT.format(
+                u="$1", gap="extract(epoch from (s.time_placed - bets.time_placed))"), user_id)
+        return int(tag.rsplit(" ", 1)[-1])
+
+    async def upsert_nfl_lines(self, rows: list[dict]) -> None:
+        if not rows:
+            return
+        async with self._pool.acquire() as conn:
+            await conn.executemany(
+                nfl_lines_upsert_sql(lambda i: f"${i}"),
+                [tuple(r.get(c) for c in NFL_LINE_COLUMNS) for r in rows])
+
+    async def list_nfl_lines(self, season, week=None) -> list[dict]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {', '.join(NFL_LINE_COLUMNS)} FROM nfl_lines WHERE season = $1 "
+                "AND ($2::int IS NULL OR week = $2) ORDER BY week, player_key", season, week)
+        return [dict(r) for r in rows]
+
+    # ---------------- NBA ----------------
+
+    async def upsert_nba_lines(self, rows: list[dict], now: str) -> None:
+        if not rows:
+            return
+        async with self._pool.acquire() as conn:
+            await conn.executemany(
+                nba_upsert_sql(lambda i: f"${i}"),
+                [(*(r.get(c) for c in NBA_WRITE_COLUMNS), now) for r in rows])
+
+    async def list_nba_lines(self, since=None, until=None, picks_only=False,
+                             unsettled_only=False) -> list[dict]:
+        where, args = ["TRUE"], []
+        if since is not None:
+            args.append(since); where.append(f"pick_date >= ${len(args)}")
+        if until is not None:
+            args.append(until); where.append(f"pick_date <= ${len(args)}")
+        if picks_only:
+            where.append("picked_at IS NOT NULL")
+        if unsettled_only:
+            where.append("settled_at IS NULL")
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {NBA_LINE_COLUMNS} FROM nba_lines WHERE {' AND '.join(where)} "
+                "ORDER BY pick_date DESC, pick_edge DESC NULLS LAST", *args)
+        return [dict(r) for r in rows]
+
+    async def set_nba_card(self, pick_date: str, legs: list[tuple[str, str]]) -> bool:
+        async with self._pool.acquire() as conn, conn.transaction():
+            if await conn.fetchval(
+                    "SELECT 1 FROM nba_lines WHERE pick_date = $1 AND on_card = 1 LIMIT 1",
+                    pick_date):
+                return False
+            await conn.executemany(
+                "UPDATE nba_lines SET on_card = 1 "
+                "WHERE pick_date = $1 AND player_key = $2 AND market = $3",
+                [(pick_date, *leg) for leg in legs])
+            return True
+
+    async def settle_nba_lines(self, rows: list[dict], now: str) -> None:
+        if not rows:
+            return
+        async with self._pool.acquire() as conn:
+            await conn.executemany(
+                "UPDATE nba_lines SET actual = $1, result = $2, settled_at = $3 "
+                "WHERE pick_date = $4 AND player_key = $5 AND market = $6",
+                [(r["actual"], r["result"], now, r["pick_date"], r["player_key"],
+                  r["market"]) for r in rows])
 
     # ---------------- NFL ----------------
 

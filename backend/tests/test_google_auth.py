@@ -232,3 +232,65 @@ def test_another_projects_google_client_is_ignored(monkeypatch):
 def test_google_sign_in_refuses_the_public_session_secret(google):
     with pytest.raises(RuntimeError, match="SESSION_SECRET"), TestClient(api.app):
         pass
+
+
+def test_scheduled_sync_covers_every_account_and_only_accounts(db, google, monkeypatch):
+    import json
+    monkeypatch.setattr(settings, "internal_host", "backend:8000")
+    synced = []
+
+    class Auth:
+        def __init__(self, state):
+            self.token, self.can_renew, self.name = "t", state["renew"], state["name"]
+
+        async def ensure_token(self, force=False):
+            if self.name == "broken":
+                raise RuntimeError("login refused")
+            return "t"
+
+        def to_state(self):
+            return {"renew": self.can_renew, "name": self.name}
+
+    class Client:
+        def __init__(self, name):
+            self.name = name
+
+        async def fetch_all_settled_bets(self):
+            return [f"{self.name}-1", f"{self.name}-2"]
+
+        def normalize_bet(self, raw):
+            synced.append(raw)
+            return _bet(raw)
+
+        async def close(self):
+            pass
+
+    from dataclasses import replace
+    from sharp_edge import books
+    monkeypatch.setattr(books, "BOOKS", {"fanduel": replace(
+        books.BOOKS["fanduel"], state_factory=Auth,
+        client_factory=lambda token, auth: Client(auth.name))})
+    for uid, name, renew in (("google:1", "one", True), ("google:2", "broken", True),
+                             ("google:3", "three", True), ("google:4", "expired", False),
+                             ("oldbrowser", "legacy", True)):
+        db.run(db.set_sync_state(uid, "fanduel_session",
+                                 json.dumps({"name": name, "renew": renew})))
+    db.run(db.set_sync_state("google:5", "fanduel_session", ""))      # logged out
+
+    client = TestClient(api.app)
+    assert client.post("/bets/sync-all").status_code == 403
+    res = client.post("/bets/sync-all", headers={"host": "backend:8000"})
+    assert res.json() == {"synced": 2, "failed": 1, "skipped": 1, "bets": 4}
+    assert synced == ["one-1", "one-2", "three-1", "three-2"]
+    assert {b["bet_id"] for b in db.run(db.query_bets("google:3"))} == {"three-1", "three-2"}
+    assert db.run(db.query_bets("oldbrowser")) == []
+
+
+def test_nba_board_is_public_and_settling_is_not(db, google, monkeypatch):
+    from sharp_edge.nba import screen
+    monkeypatch.setattr(screen, "warm_async", lambda force=False: None)
+    monkeypatch.setattr(screen, "get_cached", lambda: screen.Board(day="2026-12-23"))
+    client = TestClient(api.app)
+    assert client.get("/nba/screen").json()["picks"] == []
+    assert client.get("/nba/track-record").status_code == 200
+    assert client.post("/nba/settle").status_code == 403

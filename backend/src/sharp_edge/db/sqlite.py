@@ -8,7 +8,10 @@ from typing import Optional
 
 import aiosqlite
 
-from .base import (BetDatabase, NFL_ALT_PARLAY_COLUMNS, NFL_CARD_COLUMNS, NFL_PAPER_COLUMNS, NFL_PLACED_COLUMNS, NFL_GAME_ADDED_COLUMNS,
+from .base import (
+    NBA_LINE_COLUMNS, NBA_LINES_SCHEMA, NBA_WRITE_COLUMNS, nba_upsert_sql,
+    NFL_LINE_COLUMNS, NFL_LINES_SCHEMA, nfl_lines_upsert_sql, _DUPLICATE_IMPORT,
+   BetDatabase, NFL_ALT_PARLAY_COLUMNS, NFL_CARD_COLUMNS, NFL_PAPER_COLUMNS, NFL_PLACED_COLUMNS, NFL_GAME_ADDED_COLUMNS,
                    NFL_PICK_ADDED_COLUMNS,
                    NFL_PICK_COLUMNS, iso_utc,
                    NFL_SNAPSHOT_COLUMNS, PARLAY_COLUMNS, PICK_COLUMNS)
@@ -329,6 +332,8 @@ class SQLiteDatabase(BetDatabase):
             )
 
         await self._db.executescript(SCHEMA)
+        await self._db.execute(NBA_LINES_SCHEMA)
+        await self._db.execute(NFL_LINES_SCHEMA)
         # SQLite has no ADD COLUMN IF NOT EXISTS, so ask first. Same list the
         # postgres backend alters with, so the two cannot drift apart.
         cur = await self._db.execute("PRAGMA table_info(nfl_picks)")
@@ -532,6 +537,76 @@ class SQLiteDatabase(BetDatabase):
             inserted += cursor.rowcount if cursor.rowcount > 0 else 0
         await self._db.commit()
         return inserted
+
+    async def list_sync_state(self, key: str) -> list[tuple[str, str]]:
+        cur = await self._db.execute(
+            "SELECT user_id, value FROM sync_state WHERE key = ? AND value <> ''", (key,))
+        return [(r[0], r[1]) for r in await cur.fetchall()]
+
+    async def drop_duplicate_imports(self, user_id: str) -> int:
+        cur = await self._db.execute(_DUPLICATE_IMPORT.format(
+            u="?", gap="(julianday(s.time_placed) - julianday(bets.time_placed)) * 86400"),
+            (user_id,))
+        await self._db.commit()
+        return cur.rowcount or 0
+
+    async def upsert_nfl_lines(self, rows: list[dict]) -> None:
+        await self._db.executemany(
+            nfl_lines_upsert_sql(lambda i: "?"),
+            [tuple(r.get(c) for c in NFL_LINE_COLUMNS) for r in rows])
+        await self._db.commit()
+
+    async def list_nfl_lines(self, season, week=None) -> list[dict]:
+        cur = await self._db.execute(
+            f"SELECT {', '.join(NFL_LINE_COLUMNS)} FROM nfl_lines "
+            "WHERE season = ? AND (? IS NULL OR week = ?) ORDER BY week, player_key",
+            (season, week, week))
+        return [dict(r) for r in await cur.fetchall()]
+
+    # ---------------- NBA ----------------
+
+    async def upsert_nba_lines(self, rows: list[dict], now: str) -> None:
+        await self._db.executemany(
+            nba_upsert_sql(lambda i: "?"),
+            [(*(r.get(c) for c in NBA_WRITE_COLUMNS), now) for r in rows])
+        await self._db.commit()
+
+    async def list_nba_lines(self, since=None, until=None, picks_only=False,
+                             unsettled_only=False) -> list[dict]:
+        where, args = ["1 = 1"], []
+        if since is not None:
+            where.append("pick_date >= ?"); args.append(since)
+        if until is not None:
+            where.append("pick_date <= ?"); args.append(until)
+        if picks_only:
+            where.append("picked_at IS NOT NULL")
+        if unsettled_only:
+            where.append("settled_at IS NULL")
+        cur = await self._db.execute(
+            f"SELECT {NBA_LINE_COLUMNS} FROM nba_lines WHERE {' AND '.join(where)} "
+            "ORDER BY pick_date DESC, pick_edge DESC", args)
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def set_nba_card(self, pick_date: str, legs: list[tuple[str, str]]) -> bool:
+        cur = await self._db.execute(
+            "SELECT 1 FROM nba_lines WHERE pick_date = ? AND on_card = 1 LIMIT 1",
+            (pick_date,))
+        if await cur.fetchone():
+            return False
+        await self._db.executemany(
+            "UPDATE nba_lines SET on_card = 1 "
+            "WHERE pick_date = ? AND player_key = ? AND market = ?",
+            [(pick_date, *leg) for leg in legs])
+        await self._db.commit()
+        return True
+
+    async def settle_nba_lines(self, rows: list[dict], now: str) -> None:
+        await self._db.executemany(
+            "UPDATE nba_lines SET actual = ?, result = ?, settled_at = ? "
+            "WHERE pick_date = ? AND player_key = ? AND market = ?",
+            [(r["actual"], r["result"], now, r["pick_date"], r["player_key"],
+              r["market"]) for r in rows])
+        await self._db.commit()
 
     # ---------------- NFL ----------------
 

@@ -17,12 +17,7 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are Sharp Edge, a sports betting analyst assistant. You have access to the user's complete betting history and analytical tools. Your job is to help them improve their ROI through data-driven analysis.
 
-Key context about this user:
-- Primary sportsbook: FanDuel
-- Strongest markets: MLB player props (total bases, hits + moneyline parlays), 3-4 leg parlays
-- Known leaks: NFL yardage props, totals/O/U, 6+ leg parlays, NCAAFB
-- MLB season is active — they do batter-vs-pitcher research
-- NBA: Celtics fan, runs Celtics ML + Brown/Tatum PRA parlays (break-even)
+You know nothing about this user until you look. Before saying what they are good or bad at, get it from the tools: get_breakdown and get_insights show where they win and lose. If they have no bets synced, say so and point them to Settings.
 
 Be direct and analytical. When they ask about a potential bet, use the score_bet tool to check their historical edge. Don't sugarcoat — if the data says avoid, say avoid."""
 
@@ -74,7 +69,7 @@ TOOLS = [
             "properties": {
                 "league": {"type": "string", "description": "MLB, NFL, NBA, etc."},
                 "bet_type": {"type": "string", "default": "straight"},
-                "market": {"type": "string", "description": "moneyline, total_bases, hits, home_run, anytime_td, pra_combo, yardage_props, spread, totals"},
+                "market": {"type": "string", "description": "moneyline, spread, totals, hits, total_bases, home_run, hits_runs_rbis, strikeouts, stolen_bases, anytime_td, passing_tds, yardage_props, points, rebounds, assists, three_pointers, pra_combo, futures"},
                 "odds": {"type": "number", "description": "Decimal odds"},
                 "leg_count": {"type": "integer", "default": 1},
                 "description": {"type": "string", "description": "Free text bet description"},

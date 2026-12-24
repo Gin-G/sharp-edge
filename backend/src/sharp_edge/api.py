@@ -485,6 +485,24 @@ async def set_manual_token(req: ManualTokenRequest, uid: str = Depends(get_uid))
 # Bets
 # ------------------------------------------------------------------
 
+async def _sync_book(book: str, uid: str, auth, db: BetDatabase) -> int:
+    """Pull one user's settled bets from one book. Returns how many."""
+    entry = books.get_book(book)
+    token = await auth.ensure_token()
+    # Persist any renewed token/refresh token so the next restart reuses it.
+    await _persist_auth(book, uid, auth)
+    client = entry.client_factory(token, auth)
+    try:
+        raw_bets = await client.fetch_all_settled_bets()
+        for raw in raw_bets:
+            await db.upsert_bet(uid, client.normalize_bet(raw))
+        await db.drop_duplicate_imports(uid)
+        return len(raw_bets)
+    finally:
+        await _persist_auth(book, uid, auth)  # client may have refreshed on a 401
+        await client.close()
+
+
 @app.post("/bets/sync")
 async def sync_bets(
     book: str = books.DEFAULT_BOOK,
@@ -499,26 +517,43 @@ async def sync_bets(
     auth = await _load_auth(book, uid)
     if not auth or not auth.token:
         raise HTTPException(400, f"Not authenticated with {entry.name}")
-
     try:
-        token = await auth.ensure_token()
+        await auth.ensure_token()
     except Exception as e:
         raise HTTPException(401, str(e))
-    # Persist any renewed token/refresh token so the next restart reuses it.
-    await _persist_auth(book, uid, auth)
-    client = entry.client_factory(token, auth)
     try:
-        raw_bets = await client.fetch_all_settled_bets()
-        count = 0
-        for raw in raw_bets:
-            await db.upsert_bet(uid, client.normalize_bet(raw))
-            count += 1
-        return {"status": "ok", "book": book, "bets_synced": count}
+        count = await _sync_book(book, uid, auth, db)
     except books.unavailable_errors() as e:
         raise HTTPException(status_code=501, detail=str(e))
-    finally:
-        await _persist_auth(book, uid, auth)  # client may have refreshed on a 401
-        await client.close()
+    return {"status": "ok", "book": book, "bets_synced": count}
+
+
+@app.post("/bets/sync-all", dependencies=[Depends(require_maintenance)])
+async def sync_everyone(db: BetDatabase = Depends(get_db)):
+    """Sync every account whose book login can renew itself. The daily job.
+
+    One user at a time, and one failing doesn't stop the rest. The response
+    carries counts only: it is written to the job's log."""
+    done = failed = skipped = bets = 0
+    for book, entry in books.BOOKS.items():
+        if not entry.supports_sync:
+            continue
+        for uid, _ in await db.list_sync_state(books.session_key(book)):
+            # Sessions from before accounts existed belong to nobody who can
+            # see them now.
+            if settings.google_enabled and not uid.startswith(google_auth.UID_PREFIX):
+                continue
+            try:
+                auth = await _load_auth(book, uid)
+                if not auth or not auth.token or not auth.can_renew:
+                    skipped += 1
+                    continue
+                bets += await _sync_book(book, uid, auth, db)
+                done += 1
+            except Exception as e:
+                logger.warning("scheduled %s sync failed: %r", book, e)
+                failed += 1
+    return {"synced": done, "failed": failed, "skipped": skipped, "bets": bets}
 
 
 class ImportCSVRequest(BaseModel):
@@ -535,6 +570,7 @@ async def import_csv(
     if not Path(req.csv_path).exists():
         raise HTTPException(404, f"File not found: {req.csv_path}")
     count = await db.import_pikkit_csv(uid, req.csv_path)
+    count -= await db.drop_duplicate_imports(uid)
     return {"status": "ok", "bets_imported": count}
 
 
@@ -853,6 +889,35 @@ async def odds_books(sport: str = "mlb", force: bool = False):
     }
 
 
+@app.get("/odds/games")
+async def odds_games(sport: str = "nba"):
+    """Every upcoming game line at FanDuel and DraftKings: the better price on
+    each side, and any arbitrage or middle between them. Needs no API key."""
+    from . import shop
+    if sport not in shop.ESPN_PATH:
+        raise HTTPException(404, f"unknown sport {sport!r}")
+    try:
+        return await shop.game_lines_by_book(sport)
+    except Exception as e:
+        logger.warning("game line comparison failed: %r", e)
+        raise HTTPException(502, "Couldn't read the game lines right now.")
+
+
+@app.get("/odds/props")
+async def odds_props(sport: str = "nba"):
+    """Every prop two or more books post, shopped the same way. Needs
+    ODDS_API_KEY; ``configured`` is false without it."""
+    from . import shop
+    from .oddsapi import cache as _oddscache
+    if sport not in _oddscache._FETCHERS:
+        raise HTTPException(404, f"unknown sport {sport!r}")
+    if not _oddscache.configured():
+        return {"sport": sport, "configured": False, "rows": []}
+    got = await _oddscache.cached_slate(sport)
+    return {"sport": sport, "configured": True, "rows": shop.compare_slate(got["slate"]),
+            "age_seconds": got["age_seconds"], "error": got["error"], "quota": got["quota"]}
+
+
 @app.get("/batters/pitcher-form")
 async def batter_pitcher_form(name: str, starts: int = 3, season: Optional[int] = None):
     """Recent-form line for one starting pitcher, plus the band the screen
@@ -1006,7 +1071,19 @@ async def nfl_screen(force: bool = False):
     except Exception as e:
         logger.warning("nfl freeze failed: %r", e)
         payload["frozen"] = {"error": str(e)}
+    try:
+        await nfl_tracking.archive_lines(payload)
+    except Exception as e:
+        logger.warning("nfl line archive failed: %r", e)
     return payload
+
+
+@app.get("/nfl/lines")
+async def nfl_lines(season: int, week: Optional[int] = None,
+                    db: BetDatabase = Depends(get_db)):
+    """The archive of NFL main lines: opening quote, and last before kickoff."""
+    rows = await db.list_nfl_lines(season, week)
+    return {"season": season, "week": week, "count": len(rows), "rows": rows}
 
 
 @app.get("/nfl/track-record")
@@ -1203,6 +1280,63 @@ async def nfl_screen_status():
     except ImportError:
         return {"available": False}
     return {"available": True, **nfl.warm_status()}
+
+
+# ------------------------------------------------------------------
+# NBA — daily player-prop board (not user-scoped — public data)
+# ------------------------------------------------------------------
+
+@app.get("/nba/screen")
+async def nba_screen(force: bool = False, db: BetDatabase = Depends(get_db)):
+    """Today's NBA board: every FanDuel player line, our projection, the picks.
+
+    Built in the background; 503 with Retry-After until the first build is in,
+    like the other boards. Reading it records it, so the day's lines are kept
+    whether or not the scheduled refresh ran."""
+    try:
+        from .nba import screen as nba, tracking as nba_tracking
+    except ImportError as e:
+        raise HTTPException(500, f"models extras not installed: {e}")
+    nba.warm_async(force=force)
+    board = nba.get_cached()
+    if board is None:
+        status = nba.warm_status()
+        if status["last_error"] and not status["warming"]:
+            raise HTTPException(500, f"board build failed: {status['last_error']}")
+        from fastapi.responses import JSONResponse
+        return JSONResponse(
+            status_code=503, headers={"Retry-After": "5"},
+            content={"status": "warming", "elapsed_seconds": status["elapsed_seconds"],
+                     "message": "Building today's NBA board — try again shortly."})
+    try:
+        await nba_tracking.record(db, board)
+    except Exception as e:
+        logger.warning("nba record failed: %r", e)
+    return nba.as_payload(board)
+
+
+@app.get("/nba/screen/status")
+async def nba_screen_status():
+    try:
+        from .nba import screen as nba
+    except ImportError:
+        return {"available": False}
+    return {"available": True, **nba.warm_status()}
+
+
+@app.get("/nba/track-record")
+async def nba_track_record(since: Optional[str] = None,
+                           db: BetDatabase = Depends(get_db)):
+    """Every NBA pick graded, with closing line value, and whether the model or
+    the closing price was the better forecast across every line recorded."""
+    from .nba import tracking as nba_tracking
+    return await nba_tracking.track_record(db, since)
+
+
+@app.post("/nba/settle", dependencies=[Depends(require_maintenance)])
+async def nba_settle(db: BetDatabase = Depends(get_db)):
+    from .nba import tracking as nba_tracking
+    return await nba_tracking.settle(db)
 
 
 # ------------------------------------------------------------------

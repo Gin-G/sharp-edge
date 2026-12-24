@@ -220,6 +220,31 @@ def _leg_row(r: dict, season: int, week: int, source: str) -> dict:
     }
 
 
+async def archive_lines(payload: dict) -> int:
+    """Keep every main line on the board: opening quote and latest before kickoff."""
+    now = datetime.now(timezone.utc)
+    rows = []
+    for r in payload.get("props") or []:
+        if not r.get("kickoff") or r.get("line") is None:
+            continue
+        kick = datetime.fromisoformat(r["kickoff"].replace("Z", "+00:00"))
+        if kick <= now:
+            continue
+        rows.append({
+            "season": payload["season"], "week": payload["week"], "player_key": r["key"],
+            "market": r["market"], "player": r["player"], "player_id": r.get("player_id"),
+            "team": r.get("team"), "kickoff": iso_utc(kick.astimezone(timezone.utc)),
+            "open_line": r["line"], "open_over": r.get("over_odds"),
+            "open_under": r.get("under_odds"),
+            "line": r["line"], "over_odds": r.get("over_odds"),
+            "under_odds": r.get("under_odds"),
+            "projection": r.get("projection"), "adjusted": r.get("adjusted"),
+            "seen_at": iso_utc(now),
+        })
+    await _require_db().upsert_nfl_lines(rows)
+    return len(rows)
+
+
 async def freeze_week(payload: dict, source: str = "live",
                       alt_rungs: Optional[list] = None,
                       built_at: Optional[float] = None) -> dict:

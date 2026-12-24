@@ -46,6 +46,7 @@ API_BASE = "https://api.the-odds-api.com/v4"
 
 SPORT_MLB = "baseball_mlb"
 SPORT_NFL = "americanfootball_nfl"
+SPORT_NBA = "basketball_nba"
 
 # The Odds API's market keys, mapped to the names the screens already use.
 # The MLB pair are over/under 0.5, so "Over" is the to-record-a-hit / to-homer
@@ -60,6 +61,14 @@ NFL_MARKETS = {
     "player_reception_yds": "receiving_yards",
     "player_receptions": "receptions",
     "player_anytime_td": "anytime_td",
+}
+
+NBA_MARKETS = {
+    "player_points": "pts",
+    "player_rebounds": "reb",
+    "player_assists": "ast",
+    "player_threes": "fg3m",
+    "player_points_rebounds_assists": "pra",
 }
 
 # Books worth asking for. Restricting the request to named books rather than a

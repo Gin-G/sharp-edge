@@ -1,0 +1,54 @@
+{{- /*
+Jobs that are one call to the API: name, schedule, image and the script. In the
+cluster they reach the Service by its own name, which is also what lets them
+through require_maintenance.
+*/ -}}
+{{- $root := . }}
+{{- $jobs := list }}
+{{- if .Values.nba.enabled }}
+{{- /* The build runs in the background, so ask, wait, and read: the second call
+       is the one that records the board. */ -}}
+{{- $jobs = append $jobs (dict "name" "nba-refresh" "schedule" .Values.nba.refreshSchedule "image" .Values.nba.image "script" "curl -sS -m 30 -o /dev/null $BASE/nba/screen?force=true; sleep 45; curl -sS -m 60 --retry 6 --retry-delay 15 -f -o /dev/null -w 'board: %{http_code}\\n' $BASE/nba/screen") }}
+{{- $jobs = append $jobs (dict "name" "nba-settle" "schedule" .Values.nba.settleSchedule "image" .Values.nba.image "script" "curl -sS -m 600 -f -X POST $BASE/nba/settle") }}
+{{- end }}
+{{- if .Values.betSync.enabled }}
+{{- $jobs = append $jobs (dict "name" "bet-sync" "schedule" .Values.betSync.schedule "image" .Values.betSync.image "script" "curl -sS -m 1500 -f -X POST $BASE/bets/sync-all") }}
+{{- end }}
+{{- range $jobs }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $root.Values.app.name }}-{{ .name }}
+  namespace: {{ $root.Values.app.namespace | default $root.Release.Namespace }}
+  labels:
+    app: {{ $root.Values.app.name }}-{{ .name }}
+spec:
+  schedule: {{ .schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: {{ $root.Values.app.name }}-{{ .name }}
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: call
+              image: {{ .image }}
+              env:
+                - name: BASE
+                  value: "http://{{ $root.Values.app.name }}-backend:{{ $root.Values.backend.port }}"
+              command: ["/bin/sh", "-c", {{ .script | quote }}]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+{{- end }}
