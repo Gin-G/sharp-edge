@@ -24,6 +24,8 @@ metadata:
     app: {{ .Values.app.name }}-nfl-refresh
 spec:
   schedule: {{ .Values.nflRefresh.schedule | quote }}
+  # Without this the cluster reads the schedule in its own local time.
+  timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3

@@ -25,6 +25,8 @@ metadata:
     app: {{ $root.Values.app.name }}-{{ .name }}
 spec:
   schedule: {{ .schedule | quote }}
+  # Without this the cluster reads the schedule in its own local time.
+  timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
   failedJobsHistoryLimit: 3

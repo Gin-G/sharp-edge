@@ -24,6 +24,8 @@ metadata:
     app: {{ .Values.app.name }}-nfl-settle
 spec:
   schedule: {{ .Values.nflSettle.schedule | quote }}
+  # Without this the cluster reads the schedule in its own local time.
+  timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
