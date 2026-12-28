@@ -426,9 +426,9 @@ class _SocketPage:
         return {"id": arg[1], "result": {"initial": {"bets": [{"betId": str(i)} for i in ids]}}}
 
 
-async def _sync(monkeypatch, page):
+async def _sync(monkeypatch, page, auth=None):
     from types import SimpleNamespace
-    c = dk_client.DraftKingsClient()
+    c = dk_client.DraftKingsClient(auth=auth)
 
     async def opened():
         return SimpleNamespace(page=page)
@@ -480,9 +480,14 @@ async def test_calendar_by_book(tmp_path):
 @pytest.mark.asyncio
 async def test_a_signed_out_bets_page_asks_for_a_login(monkeypatch):
     page = _SocketPage(5, opens=False)
-    page.labels = ["Sign Up", "Log In"]
+    page.labels = ["DraftKings\nSportsbook", "Sign Up or Log In"]
+    auth = DraftKingsAuth("a@b.c", "")
+    auth.renewed(_storage([{"name": "session", "value": "x", "expires": time.time() + 9e5}]))
+    assert not auth.is_expired
     with pytest.raises(DraftKingsAuthError, match="no longer recognises"):
-        await _sync(monkeypatch, page)
+        await _sync(monkeypatch, page, auth)
+    assert auth.is_expired              # and Settings says so
+    assert DraftKingsAuth.from_state(auth.to_state()).is_expired
 
 
 @pytest.mark.asyncio
@@ -495,3 +500,31 @@ async def test_the_failure_log_holds_no_token_or_amount(monkeypatch, caplog):
     with pytest.raises(DraftKingsAuthError):
         await _sync(monkeypatch, _SocketPage(5, opens=False))
     assert "Balance $##.##" in caplog.text and "12.50" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_sync_saves_the_cookies_draftkings_renewed(monkeypatch):
+    from types import SimpleNamespace
+    fresh = _storage([{"name": "session", "value": "new", "expires": time.time() + 9e5}])
+    page = _SocketPage(3)
+
+    async def state():
+        return fresh
+    page.context = SimpleNamespace(storage_state=state)
+    auth = DraftKingsAuth("a@b.c", "")
+    auth.renewed(_storage([{"name": "session", "value": "old", "expires": time.time() + 9e5}]))
+    await _sync(monkeypatch, page, auth)
+    assert auth.to_state()["storage_state"] == fresh
+
+
+@pytest.mark.asyncio
+async def test_a_finished_login_keeps_no_password(monkeypatch):
+    from types import SimpleNamespace
+
+    async def state():
+        return _storage([{"name": "session", "value": "x"}])
+    auth = DraftKingsAuth("a@b.c", "pw")
+    await auth._capture(SimpleNamespace(context=SimpleNamespace(storage_state=state)))
+    auth.signed_out()
+    assert not auth.can_relogin
+    assert await auth.ensure_token() == auth.token      # tries the cookies, sends no code

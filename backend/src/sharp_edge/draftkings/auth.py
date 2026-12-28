@@ -418,14 +418,27 @@ class DraftKingsAuth:
 
     async def _capture(self, page) -> str:
         """Freeze the authenticated session: cookies plus localStorage."""
-        self._storage = await page.context.storage_state()
         self._authenticated_at = time.time()
-        self._expires_at, self._exp_assumed = _read_expiry(self._storage)
+        self.renewed(await page.context.storage_state())
+        # Left open, this page would go on renewing the same session and
+        # invalidate the copy just taken.
+        await _browser.close_session(self.session_key)
+        # Every login texts a code, so only the user may start one. Keeping the
+        # password would let the daily sync do it at dawn.
+        self.password = ""
         logger.info(
             "draftkings: login complete (cookies=%d, expiry_assumed=%s)",
             len(self._storage.get("cookies", [])), self._exp_assumed,
         )
         return self.token
+
+    def renewed(self, storage: dict) -> None:
+        self._storage = storage
+        self._expires_at, self._exp_assumed = _read_expiry(storage)
+
+    def signed_out(self) -> None:
+        """DraftKings ended the session early, whatever the cookies say."""
+        self._expires_at = 0.0
 
     async def _raise_if_blocked(self, page) -> None:
         try:

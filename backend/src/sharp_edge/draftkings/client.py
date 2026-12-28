@@ -31,7 +31,7 @@ MY_BETS_URL = "https://sportsbook.draftkings.com/mybets"
 
 # Requests worth noting when a sync fails.
 _ACCOUNT_URL = re.compile(r"wager|jwt|token|auth|account|mybets", re.I)
-_LOGGED_OUT = re.compile(r"^\s*(log ?in|sign ?in)\s*$", re.I)
+_LOGGED_OUT = re.compile(r"^\s*(sign ?up or )?(log ?in|sign ?in)\s*$", re.I)
 _LOGIN_URL = re.compile(r"draftkings\.com/(auth/)?(log-?in|sign-?in)", re.I)
 
 _PAGE_SIZE = 100
@@ -155,11 +155,13 @@ class DraftKingsClient:
                     logger.warning("draftkings: page %d repeated earlier bets", n + 1)
                 break
         logger.warning("draftkings: %d settled bets", len(bets))
+        await self._keep_session(page)
         return list(bets.values())
 
     async def _wait_for_socket(self, page, timeout_ms: int) -> None:
         for n in range(timeout_ms // 500):
             if _LOGIN_URL.search(page.url or ""):
+                self._signed_out()
                 raise DraftKingsAuthError(
                     "DraftKings asked for a login again. Log in from Settings to "
                     "reconnect."
@@ -176,6 +178,7 @@ class DraftKingsClient:
         logger.warning("draftkings: no bets socket on %s; labels %s; trail %s",
                        (page.url or "").split("?")[0], labels, self._trail)
         if any(_LOGGED_OUT.match(t) for t in labels):
+            self._signed_out()
             raise DraftKingsAuthError(
                 "DraftKings no longer recognises the login. Log in again from Settings."
             )
@@ -183,6 +186,16 @@ class DraftKingsClient:
             "DraftKings' My Bets page didn't load your bets. Try the sync again; if "
             "it keeps happening, log in again."
         )
+
+    async def _keep_session(self, page) -> None:
+        """Hand the cookies back to the login. DraftKings renews them during a
+        visit, and the ones we arrived with stop working once it has."""
+        if self._auth is not None:
+            self._auth.renewed(await page.context.storage_state())
+
+    def _signed_out(self) -> None:
+        if self._auth is not None:
+            self._auth.signed_out()
 
     @staticmethod
     async def _click_settled(page) -> None:
