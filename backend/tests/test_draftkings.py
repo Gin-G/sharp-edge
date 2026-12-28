@@ -614,3 +614,17 @@ async def test_the_first_sync_uses_the_login_browser_then_closes_it(monkeypatch)
     monkeypatch.setitem(browser._sessions, "dk:live-test",
                         browser.LiveSession(context=context, page=page))
     assert auth.live_session() is None
+
+
+def test_a_failed_login_request_is_noted_without_its_query():
+    seen = {}
+    auth = DraftKingsAuth("a@b.c", "pw")
+    auth._watch(SimpleNamespace(on=lambda name, fn: seen.update({name: fn})))
+    request = SimpleNamespace(
+        method="POST", failure="net::ERR_FAILED",
+        url="https://api.draftkings.com/auth/12345678/login?t=SECRET")
+    seen["response"](SimpleNamespace(status=403, headers={"server": "AkamaiGHost"}, request=request))
+    seen["response"](SimpleNamespace(status=200, headers={}, request=request))
+    seen["requestfailed"](request)
+    assert auth._failed == ["403 (AkamaiGHost) POST api.draftkings.com/auth/#/login",
+                            "net::ERR_FAILED POST api.draftkings.com/auth/#/login"]

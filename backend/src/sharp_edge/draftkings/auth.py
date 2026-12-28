@@ -224,6 +224,7 @@ class DraftKingsAuth:
             self.session_key, storage_state=self.device
         )
         page = session.page
+        self._watch(page)
         try:
             await page.goto(
                 LOGIN_URL.format(state=self.state),
@@ -448,8 +449,22 @@ class DraftKingsAuth:
         except Exception:
             pass
 
-    @staticmethod
-    async def _log_page(page) -> None:
+    def _watch(self, page) -> None:
+        """Note the DraftKings requests that fail during a login: a refusal, a
+        rate limit and a dropped connection all look alike on its error page."""
+        self._failed: list[str] = []
+
+        def note(what, request) -> None:
+            host, _, path = request.url.split("?")[0].split("//")[-1].partition("/")
+            if host.endswith("draftkings.com") and len(self._failed) < 20:
+                path = re.sub(r"\d{4,}", "#", path)[:80]
+                self._failed.append(f"{what} {request.method} {host}/{path}")
+
+        page.on("response", lambda r: r.status >= 400 and note(
+            f"{r.status} ({r.headers.get('server', '?')})", r.request))
+        page.on("requestfailed", lambda r: note(r.failure or "failed", r))
+
+    async def _log_page(self, page) -> None:
         """What the page is made of, never what was typed into it."""
         try:
             shape = await page.evaluate(
@@ -465,7 +480,9 @@ class DraftKingsAuth:
             shape["text"] = re.sub(
                 r"\d", "#", re.sub(r"\S+@\S+", "<email>", " ".join(shape["text"].split()))
             )
-            logger.warning("draftkings: sign-in stuck on %s", shape)
+            logger.warning("draftkings: sign-in stuck on %s; failed requests %s; "
+                           "started from saved cookies: %s",
+                           shape, getattr(self, "_failed", []), bool(self.device))
         except Exception as e:
             logger.warning("draftkings: sign-in stuck, page unreadable: %s", e)
 

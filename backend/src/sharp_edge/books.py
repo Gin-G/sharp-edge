@@ -207,7 +207,7 @@ def mfa_errors() -> tuple:
 
 def blocked_errors() -> tuple:
     """Exceptions that mean bot protection refused before credentials were
-    even considered — a 502, since the failure is not the user's."""
+    even considered — a 424, since the failure is not the user's."""
     from .draftkings.auth import DraftKingsBotBlocked
     from .fanduel.auth import FanDuelBotBlocked
 

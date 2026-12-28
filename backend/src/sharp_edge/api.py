@@ -369,7 +369,8 @@ async def login_book(book: str, req: LoginRequest, uid: str = Depends(get_uid)):
         _auth[(book, uid)] = auth
         return {"status": "mfa_required", "message": str(e)}
     except books.blocked_errors() as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        # Not a 502: Cloudflare swaps those for its own page and the message is lost.
+        raise HTTPException(status_code=424, detail=str(e))
     except books.unavailable_errors() as e:
         raise HTTPException(status_code=501, detail=str(e))
     except Exception as e:
@@ -392,7 +393,8 @@ async def submit_mfa_book(book: str, req: MFARequest, uid: str = Depends(get_uid
         await _persist_auth(book, uid, auth)
         return _session_payload(auth)
     except books.blocked_errors() as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        # Not a 502: Cloudflare swaps those for its own page and the message is lost.
+        raise HTTPException(status_code=424, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=401, detail=str(e))
 
@@ -907,7 +909,7 @@ async def odds_games(sport: str = "nba"):
         return await shop.game_lines_by_book(sport)
     except Exception as e:
         logger.warning("game line comparison failed: %r", e)
-        raise HTTPException(502, "Couldn't read the game lines right now.")
+        raise HTTPException(424, "Couldn't read the game lines right now.")
 
 
 @app.get("/odds/props")
@@ -1489,7 +1491,7 @@ def _anthropic_error(e: Exception) -> HTTPException:
         # through so the UI can tell "fix your key" from "try again later".
         detail = getattr(e, "message", None) or str(e)
         return HTTPException(e.status_code, detail)
-    return HTTPException(502, f"Anthropic request failed: {type(e).__name__}")
+    return HTTPException(424, f"Anthropic request failed: {type(e).__name__}")
 
 
 @app.post("/chat/verify")
