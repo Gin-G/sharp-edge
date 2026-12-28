@@ -91,6 +91,11 @@ _MFA_SELECTORS = (
     'input[id*="otp" i]',
     'input[id*="code" i]',
 )
+# Matched on the whole label: the code page can also carry "Back to Log In" and
+# "Resend code", and pressing either throws the code away.
+_MFA_SUBMIT = re.compile(
+    r"^\s*(verify|submit|confirm|continue|next|log ?in|sign ?in)( code)?\s*$", re.I
+)
 _MFA_PAGE_MARKERS = re.compile(
     r"verification code|security code|we sent|check your (?:email|phone)|"
     r"two[- ]factor|enter the code",
@@ -253,9 +258,10 @@ class DraftKingsAuth:
             )
         page = session.page
         try:
+            before = await self._read_error(page)
             await self._fill_code(page, code.strip())
-            await self._click_submit(page)
-            token = await self._settle(page)
+            await self._click_verify(page)
+            token = await self._settle_code(page, before)
             self._mfa_required = False
             return token
         except DraftKingsAuthError:
@@ -327,6 +333,7 @@ class DraftKingsAuth:
 
         if last_error:
             raise DraftKingsAuthError(last_error)
+        await self._log_page(page)
         # A session cookie can exist even when the SPA hasn't navigated yet.
         if await self._has_session_cookie(page):
             return await self._capture(page)
@@ -334,6 +341,72 @@ class DraftKingsAuth:
             "Timed out waiting for DraftKings to complete the login. The page "
             "may have changed shape — check the selectors in draftkings/auth.py."
         )
+
+    async def _settle_code(self, page, before: Optional[str]) -> str:
+        """Work out what became of a submitted code.
+
+        The code prompt stays on screen while DraftKings checks it, so seeing
+        it says nothing. Only leaving the page is success, and only a message
+        that wasn't there ``before`` is a refusal.
+        """
+        deadline = time.time() + (self._timeout() / 1000)
+        error_since = None
+        error = None
+        while time.time() < deadline:
+            await page.wait_for_timeout(500)
+            if _SUCCESS_URL.match(page.url or ""):
+                return await self._capture(page)
+            await self._raise_if_blocked(page)
+            found = await self._read_error(page)
+            if found and found != before:
+                error, error_since = found, error_since or time.time()
+                # A message can flash up before the page moves on.
+                if time.time() - error_since > 3:
+                    break
+            else:
+                error = error_since = None
+
+        await self._log_page(page)
+        if error:
+            raise DraftKingsAuthError(error)
+        if not await self._mfa_visible(page) and await self._has_session_cookie(page):
+            return await self._capture(page)
+        raise DraftKingsAuthError(
+            "DraftKings didn't finish signing in with that code. Check it and try "
+            "again, or log in again for a new one."
+        )
+
+    @staticmethod
+    async def _click_verify(page) -> None:
+        button = page.get_by_role("button", name=_MFA_SUBMIT).first
+        try:
+            if await button.is_visible(timeout=1000) and await button.is_enabled():
+                await button.click(timeout=3000)
+                return
+        except Exception:
+            pass
+        # No such button, or the form submitted itself on the last digit.
+        try:
+            await page.keyboard.press("Enter")
+        except Exception:
+            pass
+
+    @staticmethod
+    async def _log_page(page) -> None:
+        """What the page is made of, never what was typed into it."""
+        try:
+            shape = await page.evaluate(
+                """() => ({
+                    path: location.host + location.pathname,
+                    buttons: [...document.querySelectorAll('button')]
+                        .map(b => b.innerText.trim().slice(0, 40)).slice(0, 15),
+                    inputs: [...document.querySelectorAll('input')]
+                        .map(i => [i.type, i.name, i.id, i.maxLength].join('|')).slice(0, 15),
+                })"""
+            )
+            logger.warning("draftkings: sign-in stuck on %s", shape)
+        except Exception as e:
+            logger.warning("draftkings: sign-in stuck, page unreadable: %s", e)
 
     async def _capture(self, page) -> str:
         """Freeze the authenticated session: cookies plus localStorage."""

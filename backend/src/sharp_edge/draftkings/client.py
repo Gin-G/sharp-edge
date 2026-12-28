@@ -32,6 +32,7 @@ import re
 from typing import Any, Optional
 
 from . import browser as _browser
+from .auth import DraftKingsAuthError
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ MY_BETS_URL = "https://sportsbook.draftkings.com/mybets"
 
 # A response worth keeping: JSON, from DraftKings, with a bets-ish path.
 _BETS_URL = re.compile(r"draftkings\.com/.*(bet|wager|ticket)", re.I)
+
+_LOGIN_URL = re.compile(r"draftkings\.com/(auth/)?(log-?in|sign-?in)", re.I)
 
 # How many times to reach the bottom before giving up on more history. My Bets
 # is an infinite scroll, so this is the paging control.
@@ -52,6 +55,15 @@ _SETTLED_STATUSES = {
     "cashedout": "CASHED_OUT", "cashed_out": "CASHED_OUT",
     "open": "PLACED", "pending": "PLACED", "live": "PLACED",
 }
+
+
+def _shape(value: Any, depth: int = 3) -> Any:
+    """The keys of a payload without any of its values."""
+    if isinstance(value, dict) and depth:
+        return {k: _shape(v, depth - 1) for k, v in list(value.items())[:25]}
+    if isinstance(value, list):
+        return [_shape(value[0], depth - 1)] if value and depth else []
+    return type(value).__name__
 
 
 class DraftKingsClient:
@@ -114,7 +126,15 @@ class DraftKingsClient:
             MY_BETS_URL, wait_until="domcontentloaded",
             timeout=settings.draftkings_timeout_ms,
         )
-        await page.wait_for_timeout(2000)
+        # The page can take a while to ask for its first bets.
+        for _ in range(20):
+            await page.wait_for_timeout(500)
+            if self._captured or _LOGIN_URL.search(page.url or ""):
+                break
+        if _LOGIN_URL.search(page.url or ""):
+            raise DraftKingsAuthError(
+                "DraftKings asked for a login again. Log in from Settings to reconnect."
+            )
         await self._select_settled(page)
 
         seen = 0
@@ -144,6 +164,8 @@ class DraftKingsClient:
                 "Bets showed history, _harvest_bets needs the real shape.",
                 len(self._captured),
             )
+            for payload in self._captured[:5]:
+                logger.warning("draftkings: payload shape %s", _shape(payload))
         return deduped
 
     @staticmethod

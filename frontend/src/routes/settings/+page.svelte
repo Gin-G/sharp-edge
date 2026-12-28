@@ -311,8 +311,8 @@
     {#if mfaRequired}
       <div class="pt-2 border-t border-border space-y-3">
         <p class="text-xs text-slate-500">
-          {activeBook?.name ?? 'FanDuel'} sent a verification code to your account
-          email (new device). Once verified, future logins skip this step.
+          {activeBook?.name ?? 'FanDuel'} sent you a verification code by text or
+          email. Checking it can take up to a minute.
         </p>
         <div class="flex items-center gap-3">
           <input

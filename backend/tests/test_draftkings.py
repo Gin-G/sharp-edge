@@ -275,3 +275,91 @@ def test_the_client_is_built_from_the_stored_cookies_not_the_token():
     auth._storage = _storage([{"name": "dksession", "value": "v"}])
     built = BOOKS["draftkings"].client_factory(auth.token, auth)
     assert built._storage == auth.storage_state
+
+
+# ---------------------------------------------------------------- the code step
+
+class _Page:
+    """A page that changes as time passes: ``frames`` is (url, error, prompt)."""
+
+    def __init__(self, *frames):
+        self.frames, self.i = frames, 0
+
+    @property
+    def url(self):
+        return self.frames[min(self.i, len(self.frames) - 1)][0]
+
+    async def wait_for_timeout(self, ms):
+        self.i += 1
+
+
+CODE = "https://myaccount.draftkings.com/auth/login"
+HOME = "https://sportsbook.draftkings.com/"
+
+
+def _code_step(monkeypatch, page, before=None, timeout_ms=45000, step=0.5):
+    from sharp_edge.draftkings import auth as mod
+    clock = [1000.0]
+
+    async def wait(ms, inner=page.wait_for_timeout):
+        clock[0] += step
+        await inner(ms)
+    page.wait_for_timeout = wait
+    monkeypatch.setattr(mod.time, "time", lambda: clock[0])
+    a = DraftKingsAuth("a@b.c", "pw")
+
+    def now():
+        return page.frames[min(page.i, len(page.frames) - 1)]
+
+    async def nothing(*_):
+        return None
+
+    async def captured(_):
+        return "tok"
+    async def error(_):
+        return now()[1]
+    async def prompt(_):
+        return now()[2]
+    async def cookie(_):
+        return True                     # the login page sets one before anyone signs in
+    monkeypatch.setattr(a, "_timeout", lambda: timeout_ms)
+    monkeypatch.setattr(a, "_raise_if_blocked", nothing)
+    monkeypatch.setattr(a, "_log_page", nothing)
+    monkeypatch.setattr(a, "_capture", captured)
+    monkeypatch.setattr(a, "_read_error", error)
+    monkeypatch.setattr(a, "_mfa_visible", prompt)
+    monkeypatch.setattr(a, "_has_session_cookie", cookie)
+    return a._settle_code(page, before)
+
+
+@pytest.mark.asyncio
+async def test_a_code_still_being_checked_is_not_a_new_challenge(monkeypatch):
+    """The prompt stays up for a few seconds after the code is submitted."""
+    page = _Page(*[(CODE, None, True)] * 8, (HOME, None, False))
+    assert await _code_step(monkeypatch, page) == "tok"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_code_gives_draftkings_reason_quickly(monkeypatch):
+    page = _Page((CODE, None, True), (CODE, "That code is incorrect", True))
+    with pytest.raises(DraftKingsAuthError, match="incorrect"):
+        await _code_step(monkeypatch, page)
+    assert page.i < 12
+
+
+@pytest.mark.asyncio
+async def test_a_notice_already_on_the_page_is_not_a_refusal(monkeypatch):
+    page = _Page(*[(CODE, "We sent a code", True)] * 12, (HOME, None, False))
+    assert await _code_step(monkeypatch, page, before="We sent a code") == "tok"
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_that_never_clears_is_not_a_login(monkeypatch):
+    with pytest.raises(DraftKingsAuthError, match="didn't finish"):
+        await _code_step(monkeypatch, _Page((CODE, None, True)))
+
+
+def test_a_payload_shape_carries_no_values():
+    from sharp_edge.draftkings.client import _shape
+    assert _shape({"bets": [{"id": "secret", "stake": 5}]}) == {
+        "bets": [{"id": "str", "stake": "int"}]}

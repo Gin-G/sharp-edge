@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import books, google_auth
+from .draftkings.auth import DraftKingsAuthError
 from .config import DEFAULT_SESSION_SECRET, settings
 from .db import create_database, BetDatabase
 from .fanduel.auth import FanDuelAuth
@@ -525,6 +526,8 @@ async def sync_bets(
         count = await _sync_book(book, uid, auth, db)
     except books.unavailable_errors() as e:
         raise HTTPException(status_code=501, detail=str(e))
+    except DraftKingsAuthError as e:
+        raise HTTPException(status_code=401, detail=str(e))
     return {"status": "ok", "book": book, "bets_synced": count}
 
 

@@ -26,7 +26,10 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     try { body = JSON.parse(text); } catch { body = text; }
     const retryHeader = res.headers.get('Retry-After');
     const retryAfter = retryHeader ? parseInt(retryHeader, 10) : undefined;
-    throw new ApiError(res.status, `${res.status}: ${text}`, retryAfter, body);
+    // The server's own sentence when it sent one, not the JSON around it.
+    const detail = (body as { detail?: unknown } | null)?.detail;
+    const message = typeof detail === 'string' ? detail : `${res.status}: ${text}`;
+    throw new ApiError(res.status, message, retryAfter, body);
   }
   return res.json() as Promise<T>;
 }
