@@ -119,3 +119,13 @@ FanDuel-only.
 answers `403` at Akamai's edge. Prices come through the aggregator, which
 turned out better anyway: one call returns every book, so the board can shop
 lines and devig two-sided quotes properly.
+
+## Bet history comes over a WebSocket
+
+My Bets makes no HTTP request for bets, so listening to responses found none (first
+real sync, 2026-12-28: login worked, 0 bets). The page opens a socket to
+`gateway.*.dkapis.com` and sends JSON-RPC `InitializeBetsPageRequest`. The client
+keeps a handle on that socket and sends the same request filtered to settled bets,
+100 at a time. The format is undocumented and came from public projects that read
+the same socket. The first reply's field names (no values) are logged on every sync,
+so compare those with `normalize_bet` if a column comes out blank.

@@ -64,10 +64,11 @@ export function getBreakdown(
   return req<BreakdownRow[]>(`/bets/breakdown/${groupBy}${qs}`);
 }
 
-export function getCalendar(since?: string, until?: string): Promise<CalendarDay[]> {
+export function getCalendar(since?: string, until?: string, byBook = false): Promise<CalendarDay[]> {
   const p = new URLSearchParams();
   if (since) p.set('since', since);
   if (until) p.set('until', until);
+  if (byBook) p.set('by_book', 'true');
   const qs = p.toString();
   return req<CalendarDay[]>(`/bets/calendar${qs ? `?${qs}` : ''}`);
 }

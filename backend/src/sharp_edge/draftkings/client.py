@@ -1,27 +1,18 @@
 """DraftKings bet history, read through the authenticated browser.
 
-``fanduel/client.py`` can name its endpoint because it was captured:
-``/sbapi/fetch-my-bets``, with its paging params and response shape written
-down. The DraftKings equivalent has not been captured, and guessing a URL
-would produce a client that 404s with no explanation.
+My Bets doesn't fetch bets over HTTP. The page opens a WebSocket to DraftKings'
+gateway, authorised by a short-lived token it requests for itself, and asks for
+bets as JSON-RPC (``InitializeBetsPageRequest``). So the sync opens My Bets in
+the session the login established, waits for the page's own socket, and asks the
+same question over it with the filter set to settled bets.
 
-So this doesn't guess. It opens the My Bets page in the session the login
-already established and **listens to what the page fetches itself**, keeping
-any JSON response that looks like bet history. The endpoint is whatever
-DraftKings is using today, discovered rather than declared, and the first sync
-logs what it found so the mapping below can be tightened against something
-real.
+Going through the page rather than opening a socket here keeps the token, the
+state-specific address and Akamai's cookies the page's business.
 
-Reads go through the browser for the same reason the login does: the bet
-endpoints sit behind the same Akamai policy as ``/v1/auth/*``, so an httpx
-call carrying the session cookies would very likely be refused where the page
-itself is not. Playwright's context shares the validated cookie state, so a
-request issued by the page is indistinguishable from any other.
-
-``normalize_bet`` is written defensively across plausible field names — the
-same approach ``FanDuelAuth._extract_tokens`` takes, and for the same reason.
-Every raw payload is kept in ``raw_json`` regardless, so nothing captured is
-lost to a mapping that turns out wrong.
+The message format isn't documented by DraftKings. It was taken from two public
+projects that read the same socket, so field names are still tried across
+variants, every raw bet is kept in ``raw_json``, and a sync that can't read the
+bets fails with a message instead of reporting none.
 """
 
 from __future__ import annotations
@@ -38,29 +29,61 @@ logger = logging.getLogger(__name__)
 
 MY_BETS_URL = "https://sportsbook.draftkings.com/mybets"
 
-# A response worth keeping: JSON, from DraftKings, with a bets-ish path.
-_BETS_URL = re.compile(r"draftkings\.com/.*(bet|wager|ticket)", re.I)
-
 _LOGIN_URL = re.compile(r"draftkings\.com/(auth/)?(log-?in|sign-?in)", re.I)
 
-# How many times to reach the bottom before giving up on more history. My Bets
-# is an infinite scroll, so this is the paging control.
-_MAX_SCROLLS = 25
-_SCROLL_PAUSE_MS = 900
+_PAGE_SIZE = 100
+_MAX_PAGES = 50
+
+# Keeps a handle on the gateway socket the page opens. Installed before any of
+# the page's own scripts run.
+_KEEP_SOCKET = """
+(() => {
+  const Native = window.WebSocket;
+  window.WebSocket = class extends Native {
+    constructor(...args) {
+      super(...args);
+      if (String(args[0]).includes('dkapis.com')) window.__betsSocket = this;
+    }
+  };
+})();
+"""
+
+# One request, resolved by the reply carrying the same id.
+_ASK = """
+([params, id, timeout]) => new Promise((resolve, reject) => {
+  const ws = window.__betsSocket;
+  const done = (fn, value) => {
+    clearTimeout(timer); ws.removeEventListener('message', onMessage); fn(value);
+  };
+  const timer = setTimeout(() => done(reject, new Error('no reply')), timeout);
+  const onMessage = (e) => {
+    if (typeof e.data !== 'string') return;
+    let msg; try { msg = JSON.parse(e.data); } catch { return; }
+    if (msg.id === id) done(resolve, msg);
+  };
+  ws.addEventListener('message', onMessage);
+  ws.send(JSON.stringify({jsonrpc: '2.0', method: 'InitializeBetsPageRequest', id, params}));
+})
+"""
 
 _SETTLED_STATUSES = {
     "won": "SETTLED_WIN", "win": "SETTLED_WIN", "lost": "SETTLED_LOSS",
     "loss": "SETTLED_LOSS", "lose": "SETTLED_LOSS", "push": "VOID",
-    "void": "VOID", "voided": "VOID", "cancelled": "VOID", "canceled": "VOID",
+    "pushed": "VOID", "void": "VOID", "voided": "VOID", "cancelled": "VOID", "canceled": "VOID",
     "cashedout": "CASHED_OUT", "cashed_out": "CASHED_OUT",
     "open": "PLACED", "pending": "PLACED", "live": "PLACED",
 }
 
 
+#: The only sport ids seen written down. Others are left blank, not guessed.
+_SPORTS = {"2": "Basketball", "8": "Ice Hockey"}
+
+
 def _shape(value: Any, depth: int = 3) -> Any:
     """The keys of a payload without any of its values."""
     if isinstance(value, dict) and depth:
-        return {k: _shape(v, depth - 1) for k, v in list(value.items())[:25]}
+        return {"<id>" if any(c.isdigit() for c in k) else k: _shape(v, depth - 1)
+                for k, v in list(value.items())[:40]}
     if isinstance(value, list):
         return [_shape(value[0], depth - 1)] if value and depth else []
     return type(value).__name__
@@ -75,131 +98,83 @@ class DraftKingsClient:
         self._auth = auth
         self._session_key = session_key
         self._session = None
-        # Every JSON payload the page fetched that looked like bet history.
-        self._captured: list[Any] = []
 
     async def _open(self):
         if self._session is None:
             self._session = await _browser.open_session(
                 self._session_key, storage_state=self._storage
             )
-            self._session.page.on("response", self._on_response)
+            await self._session.page.add_init_script(_KEEP_SOCKET)
         return self._session
 
-    def _on_response(self, response) -> None:
-        """Keep bets-shaped JSON as the page loads it.
-
-        Synchronous by necessity — Playwright's response event handler cannot
-        await — so the body is pulled in a task and failures are swallowed:
-        a response that has already been discarded is normal during
-        navigation and is not worth failing a sync over.
-        """
-        url = response.url or ""
-        if not _BETS_URL.search(url):
-            return
-
-        async def grab():
-            try:
-                if "json" not in (response.headers.get("content-type") or ""):
-                    return
-                payload = await response.json()
-            except Exception:
-                return
-            self._captured.append(payload)
-            logger.info("draftkings: captured bets payload from %s", url)
-
-        import asyncio
-
-        asyncio.create_task(grab())
-
-    async def fetch_all_settled_bets(self, max_pages: int = _MAX_SCROLLS) -> list[dict]:
-        """Every settled bet the My Bets page will surrender.
-
-        ``max_pages`` is scroll rounds rather than API pages, since the page
-        loads history by infinite scroll.
-        """
-        session = await self._open()
-        page = session.page
+    async def fetch_all_settled_bets(self, max_pages: int = _MAX_PAGES) -> list[dict]:
+        """Every settled bet on the account, newest first."""
+        page = (await self._open()).page
         from ..config import settings
 
         await page.goto(
             MY_BETS_URL, wait_until="domcontentloaded",
             timeout=settings.draftkings_timeout_ms,
         )
-        # The page can take a while to ask for its first bets.
-        for _ in range(20):
-            await page.wait_for_timeout(500)
-            if self._captured or _LOGIN_URL.search(page.url or ""):
-                break
-        if _LOGIN_URL.search(page.url or ""):
-            raise DraftKingsAuthError(
-                "DraftKings asked for a login again. Log in from Settings to reconnect."
-            )
-        await self._select_settled(page)
+        await self._wait_for_socket(page, settings.draftkings_timeout_ms)
 
-        seen = 0
-        for _ in range(max_pages):
-            await page.mouse.wheel(0, 20000)
-            await page.wait_for_timeout(_SCROLL_PAUSE_MS)
-            if len(self._captured) == seen:
-                # Nothing new arrived on that scroll; assume the end.
+        bets: dict[str, dict] = {}
+        for n in range(max_pages):
+            reply = await self._ask(page, skip=n * _PAGE_SIZE)
+            rows = _bets_in(reply)
+            fresh = [b for b in rows if _bet_id(b) not in bets]
+            bets.update((_bet_id(b), b) for b in fresh)
+            if n == 0:
+                logger.warning("draftkings: first reply shape %s", _shape(reply, 6))
+            # A short page is the last one; a repeated page means skip is ignored.
+            if len(rows) < _PAGE_SIZE or not fresh:
+                if rows and not fresh:
+                    logger.warning("draftkings: page %d repeated earlier bets", n + 1)
                 break
-            seen = len(self._captured)
-
-        bets = []
-        for payload in self._captured:
-            bets.extend(_harvest_bets(payload))
-        deduped = _dedupe(bets)
-        logger.info(
-            "draftkings: %d payloads -> %d bets (%d after dedupe)",
-            len(self._captured), len(bets), len(deduped),
-        )
-        if deduped:
-            logger.info(
-                "draftkings: first bet keys = %s", sorted(deduped[0].keys())[:40]
-            )
-        else:
-            logger.warning(
-                "draftkings: no bets recognised. Captured %d payloads; if My "
-                "Bets showed history, _harvest_bets needs the real shape.",
-                len(self._captured),
-            )
-            for payload in self._captured[:5]:
-                logger.warning("draftkings: payload shape %s", _shape(payload))
-        return deduped
+        logger.warning("draftkings: %d settled bets", len(bets))
+        return list(bets.values())
 
     @staticmethod
-    async def _select_settled(page) -> None:
-        """Switch to the Settled tab when there is one.
-
-        Best-effort: the default view is usually Open bets, and settled ones
-        are what the track record needs. A layout without the tab just leaves
-        whatever the page showed.
-        """
-        for sel in ('button:has-text("Settled")', '[role="tab"]:has-text("Settled")',
-                    'a:has-text("Settled")'):
+    async def _wait_for_socket(page, timeout_ms: int) -> None:
+        for _ in range(timeout_ms // 500):
+            if _LOGIN_URL.search(page.url or ""):
+                raise DraftKingsAuthError(
+                    "DraftKings asked for a login again. Log in from Settings to "
+                    "reconnect."
+                )
             try:
-                tab = page.locator(sel).first
-                if await tab.is_visible(timeout=1500):
-                    await tab.click()
-                    await page.wait_for_timeout(1500)
+                if await page.evaluate("window.__betsSocket?.readyState === 1"):
                     return
-            except Exception:
-                continue
-
-    async def fetch_open_bets(self) -> list[dict]:
-        session = await self._open()
-        from ..config import settings
-
-        await session.page.goto(
-            MY_BETS_URL, wait_until="domcontentloaded",
-            timeout=settings.draftkings_timeout_ms,
+            except Exception:       # mid-navigation
+                pass
+            await page.wait_for_timeout(500)
+        logger.warning("draftkings: no bets socket on %s", (page.url or "").split("?")[0])
+        raise DraftKingsAuthError(
+            "DraftKings' My Bets page didn't load your bets. Try the sync again; if "
+            "it keeps happening, log in again."
         )
-        await session.page.wait_for_timeout(2500)
-        bets = []
-        for payload in self._captured:
-            bets.extend(_harvest_bets(payload))
-        return _dedupe(bets)
+
+    @staticmethod
+    async def _ask(page, skip: int) -> dict:
+        params = {
+            "betsRequest": {
+                "filter": {"status": "Settled"},
+                "pagination": {"count": _PAGE_SIZE, "skip": skip},
+            },
+            "cashOut": {"information": False, "pullOperations": False},
+            "locale": "en",
+        }
+        try:
+            reply = await page.evaluate(_ASK, [params, f"sync-{skip}", 20000])
+        except Exception as e:
+            logger.warning("draftkings: bets request at %d failed: %s", skip, e)
+            raise DraftKingsAuthError(
+                "DraftKings didn't answer the request for your bets. Try again."
+            ) from e
+        if not isinstance(reply.get("result"), dict):
+            logger.warning("draftkings: bets request refused: %s", _shape(reply, 4))
+            raise DraftKingsAuthError("DraftKings refused the request for your bets.")
+        return reply["result"]
 
     def normalize_bet(self, raw: dict) -> dict:
         """Map one DraftKings bet onto the canonical schema.
@@ -215,18 +190,23 @@ class DraftKingsClient:
         for leg in legs_raw if isinstance(legs_raw, list) else []:
             if not isinstance(leg, dict):
                 continue
-            league = _first(leg, "league", "leagueName", "competition",
-                            "competitionName", "sport") or ""
+            event = leg.get("eventInfo") or {}
+            league = _first({**event, **leg}, "league", "leagueName", "competition",
+                            "competitionName", "sport", "leagueDisplayName",
+                            "eventGroupName") or _SPORTS.get(
+                                str(event.get("sportId")), "")
             info = {
-                "event": _first(leg, "event", "eventName", "eventDescription",
-                                "gameName") or "",
+                "event": _first({**event, **leg}, "event", "eventName",
+                                "eventDescription", "gameName",
+                                "eventDisplayName") or "",
                 "market": _first(leg, "market", "marketName",
-                                 "marketDescription") or "",
+                                 "marketDescription", "marketDisplayName") or "",
                 "selection": _first(leg, "selection", "selectionName",
-                                    "outcomeName", "displayName") or "",
+                                    "outcomeName", "displayName",
+                                    "selectionDisplayName") or "",
                 "odds_american": _to_num(_first(leg, "americanOdds", "oddsAmerican",
                                                 "displayOdds", "odds")),
-                "result": str(_first(leg, "result", "status", "settlementStatus")
+                "result": str(_first(leg, "settlementStatus", "result", "status")
                               or ""),
                 "competition": league,
             }
@@ -237,14 +217,15 @@ class DraftKingsClient:
                 leagues.add(mapped["league"])
 
         stake = _to_num(_first(raw, "stake", "wagerAmount", "betAmount", "risk")) or 0.0
-        status_raw = str(_first(raw, "status", "result", "settlementStatus",
-                                "betStatus") or "")
+        status_raw = str(_first(raw, "settlementStatus", "result", "betStatus",
+                                "status") or "")
         status = _SETTLED_STATUSES.get(
             status_raw.lower().replace(" ", "").replace("-", "_"),
             status_raw.upper(),
         )
-        payout = _to_num(_first(raw, "payout", "potentialReturn", "returnAmount",
-                                "winAmount", "totalPayout"))
+        payout = _to_num(_first(raw, "returns", "payout", "returnAmount",
+                                "winAmount", "totalPayout", "potentialReturn",
+                                "potentialReturns"))
         profit = _profit(status, stake, payout)
 
         return {
@@ -259,9 +240,9 @@ class DraftKingsClient:
             "ev": None,
             "stake": float(stake),
             "profit": profit,
-            "time_placed": _first(raw, "placedDate", "placedAt", "createdAt",
+            "time_placed": _first(raw, "placementDate", "placedDate", "placedAt", "createdAt",
                                   "timePlaced", "datePlaced"),
-            "time_settled": _first(raw, "settledDate", "settledAt",
+            "time_settled": _first(raw, "settlementDate", "settledDate", "settledAt",
                                    "timeSettled", "dateSettled"),
             "sport": " | ".join(sorted(sports)) if sports else "",
             "league": " | ".join(sorted(leagues)) if leagues else "",
@@ -270,7 +251,8 @@ class DraftKingsClient:
                 for l in legs_info
             ),
             "legs": json.dumps(legs_info),
-            "leg_count": len(legs_info),
+            "leg_count": max(len(legs_info),
+                             int(_to_num(raw.get("numberOfSelections")) or 0)),
             "tags": "",
             "source": "draftkings",
             "raw_json": json.dumps(raw, default=str),
@@ -301,6 +283,44 @@ class DraftKingsClient:
 # --------------------------------------------------------------------------
 # Payload walking
 # --------------------------------------------------------------------------
+
+def _bet_id(bet: dict) -> str:
+    return str(_first(bet, "betId", "id", "wagerId", "ticketId", "betReceiptId") or "")
+
+
+def _bets_in(result: dict) -> list[dict]:
+    """The bets in one reply, each leg carrying the event it refers to.
+
+    Events are listed once beside the bets and referenced by id, so they are
+    copied onto the legs here: ``normalize_bet`` and ``raw_json`` see one bet at
+    a time.
+    """
+    page = result.get("initial") if isinstance(result.get("initial"), dict) else result
+    bets = page.get("bets")
+    if not isinstance(bets, list):
+        bets = _dedupe(_harvest_bets(page))
+    shared = _by_event(page.get("events") or result.get("events"))
+    out = []
+    for bet in bets:
+        if not isinstance(bet, dict) or not _bet_id(bet):
+            continue
+        events = {**shared, **_by_event(bet.get("events"))}
+        legs = [
+            {**leg, "eventInfo": events.get(str(leg.get("eventId")))}
+            if isinstance(leg, dict) and str(leg.get("eventId")) in events else leg
+            for leg in bet.get("selections") or []
+        ]
+        out.append({**bet, "selections": legs} if legs else bet)
+    return out
+
+
+def _by_event(events: Any) -> dict[str, dict]:
+    if isinstance(events, dict):
+        return {str(k): v for k, v in events.items() if isinstance(v, dict)}
+    if isinstance(events, list):
+        return {str(_first(e, "eventId", "id")): e for e in events if isinstance(e, dict)}
+    return {}
+
 
 def _harvest_bets(payload: Any) -> list[dict]:
     """Find the bet objects anywhere in a captured response.
@@ -369,7 +389,7 @@ def _to_num(value):
     if isinstance(value, (int, float)):
         return float(value)
     try:
-        return float(str(value).replace("$", "").replace(",", "").replace("+", ""))
+        return float(str(value).replace("\u2212", "-").replace("$", "").replace(",", "").replace("+", ""))
     except (TypeError, ValueError):
         return None
 
@@ -408,6 +428,6 @@ def _profit(status: str, stake: float, payout: Optional[float]) -> float:
     """
     if status == "SETTLED_LOSS":
         return -float(stake)
-    if status == "SETTLED_WIN" and payout is not None:
+    if status in ("SETTLED_WIN", "CASHED_OUT") and payout is not None:
         return float(payout) - float(stake)
     return 0.0

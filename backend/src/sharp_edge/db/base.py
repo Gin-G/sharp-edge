@@ -249,6 +249,7 @@ class BetDatabase(ABC):
         user_id: str,
         since: Optional[str] = None,
         until: Optional[str] = None,
+        by_book: bool = False,
     ) -> list[dict]: ...
 
     @abstractmethod

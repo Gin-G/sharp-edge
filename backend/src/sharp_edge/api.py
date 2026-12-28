@@ -630,10 +630,12 @@ async def get_breakdown(
 async def get_calendar(
     since: Optional[str] = None,
     until: Optional[str] = None,
+    by_book: bool = False,
     uid: str = Depends(get_uid),
     db: BetDatabase = Depends(get_db),
 ):
-    return await db.get_calendar_data(uid, since=since, until=until)
+    """Profit per day; with ``by_book``, one row per day per sportsbook."""
+    return await db.get_calendar_data(uid, since=since, until=until, by_book=by_book)
 
 
 class ScoreBetRequest(BaseModel):

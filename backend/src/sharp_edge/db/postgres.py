@@ -498,7 +498,8 @@ class PostgresDatabase(BetDatabase):
         return results
 
     async def get_calendar_data(
-        self, user_id: str, since: Optional[str] = None, until: Optional[str] = None
+        self, user_id: str, since: Optional[str] = None, until: Optional[str] = None,
+        by_book: bool = False,
     ) -> list[dict]:
         conditions = ["user_id = $1", "status IN ('SETTLED_WIN', 'SETTLED_LOSS')"]
         params = [user_id]
@@ -511,13 +512,14 @@ class PostgresDatabase(BetDatabase):
             conditions.append(f"time_placed <= ${idx}")
             params.append(_until_dt(until))
             idx += 1
+        book = ", sportsbook" if by_book else ""
         where = f"WHERE {' AND '.join(conditions)}"
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"""SELECT date(time_placed) as day, COUNT(*) as total_bets,
+                f"""SELECT date(time_placed) as day{book}, COUNT(*) as total_bets,
                     SUM(CASE WHEN status='SETTLED_WIN' THEN 1 ELSE 0 END) as wins,
                     SUM(stake) as wagered, SUM(profit) as net_profit
-                FROM bets {where} GROUP BY date(time_placed) ORDER BY day""",
+                FROM bets {where} GROUP BY date(time_placed){book} ORDER BY day{book}""",
                 *params,
             )
         return [dict(r) for r in rows]

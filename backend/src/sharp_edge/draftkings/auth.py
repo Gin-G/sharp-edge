@@ -350,7 +350,7 @@ class DraftKingsAuth:
         that wasn't there ``before`` is a refusal.
         """
         deadline = time.time() + (self._timeout() / 1000)
-        error_since = None
+        error_since = gone_since = None
         error = None
         while time.time() < deadline:
             await page.wait_for_timeout(500)
@@ -365,12 +365,20 @@ class DraftKingsAuth:
                     break
             else:
                 error = error_since = None
+            # Accepted, but parked on a page that never moves on: a machine
+            # without DraftKings' location plugin is offered the download.
+            if found or await self._mfa_visible(page):
+                gone_since = None
+            else:
+                gone_since = gone_since or time.time()
+                if time.time() - gone_since > 5:
+                    break
 
-        await self._log_page(page)
         if error:
             raise DraftKingsAuthError(error)
         if not await self._mfa_visible(page) and await self._has_session_cookie(page):
             return await self._capture(page)
+        await self._log_page(page)
         raise DraftKingsAuthError(
             "DraftKings didn't finish signing in with that code. Check it and try "
             "again, or log in again for a new one."

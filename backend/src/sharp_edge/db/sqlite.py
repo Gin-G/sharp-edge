@@ -450,7 +450,8 @@ class SQLiteDatabase(BetDatabase):
         return results
 
     async def get_calendar_data(
-        self, user_id: str, since: Optional[str] = None, until: Optional[str] = None
+        self, user_id: str, since: Optional[str] = None, until: Optional[str] = None,
+        by_book: bool = False,
     ) -> list[dict]:
         conditions = ["user_id = ?", "status IN ('SETTLED_WIN', 'SETTLED_LOSS')"]
         params = [user_id]
@@ -462,12 +463,13 @@ class SQLiteDatabase(BetDatabase):
             # sorts before every timestamp on it and would drop the day.
             conditions.append("time_placed <= ?")
             params.append(f"{until}T23:59:59.999999" if len(until) == 10 else until)
+        book = ", sportsbook" if by_book else ""
         where = f"WHERE {' AND '.join(conditions)}"
         cursor = await self._db.execute(
-            f"""SELECT date(time_placed) as day, COUNT(*) as total_bets,
+            f"""SELECT date(time_placed) as day{book}, COUNT(*) as total_bets,
                 SUM(CASE WHEN status='SETTLED_WIN' THEN 1 ELSE 0 END) as wins,
                 SUM(stake) as wagered, SUM(profit) as net_profit
-            FROM bets {where} GROUP BY date(time_placed) ORDER BY day""",
+            FROM bets {where} GROUP BY date(time_placed){book} ORDER BY day{book}""",
             params,
         )
         return [dict(row) for row in await cursor.fetchall()]

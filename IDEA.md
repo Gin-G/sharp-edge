@@ -78,7 +78,8 @@ before first pitch when the season starts.
 - [x] Google sign-in: each account sees only its own dashboard, calendar, chat and placed bets; the pick boards stay public
 - [ ] Bullpen quality and lineup slot as batter-screen features — lineup slot is now the largest thing the model can't see
 - [x] Extract a Sportsbook provider interface from the FanDuel client (auth, history sync, odds, balance)
-- [ ] DraftKings: login, sync and schema mapping are built but have never been tried with a real account
+- [x] DraftKings login with a texted code, confirmed on a real account
+- [ ] Confirm DraftKings bet sync on a real account: it now reads the My Bets socket, tested only against a mock
 - [x] Normalize book-specific market and bet-type codes into the shared MARKET_TYPE_MAP
 - [x] Multi-book account management in Settings (connect, refresh, disconnect per book)
 - [ ] Judge the NBA picks once a few hundred have settled: beat the closing price or retire them (EXPERIMENTS_NBA.md)

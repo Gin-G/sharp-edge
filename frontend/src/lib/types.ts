@@ -26,6 +26,8 @@ export interface BreakdownRow {
 }
 
 export interface CalendarDay {
+  /** Only when asked for by book. */
+  sportsbook?: string;
   day: string;        // "YYYY-MM-DD"
   total_bets: number;
   wins: number;

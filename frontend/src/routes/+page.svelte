@@ -27,7 +27,7 @@
         getStats(),
         getBreakdown('league'),
         getBreakdown('bet_type'),
-        getCalendar(daysAgo(365)),
+        getCalendar(daysAgo(365), undefined, true),
       ]);
       // Insights non-blocking
       getInsights().then((r) => (insights = r.insights)).catch(() => {});
@@ -71,7 +71,7 @@
     <!-- A new account: no totals to show, and averages of nothing are null. -->
     <div class="card text-sm text-slate-400">
       No settled bets yet.
-      <a class="text-indigo-400 hover:text-indigo-300" href="/settings">Connect FanDuel in Settings</a>
+      <a class="text-indigo-400 hover:text-indigo-300" href="/settings">Connect a sportsbook in Settings</a>
       to bring in your history, or look at today's
       <a class="text-indigo-400 hover:text-indigo-300" href="/mlb">MLB</a> and
       <a class="text-indigo-400 hover:text-indigo-300" href="/nfl">NFL</a> picks.

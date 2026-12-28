@@ -363,3 +363,112 @@ def test_a_payload_shape_carries_no_values():
     from sharp_edge.draftkings.client import _shape
     assert _shape({"bets": [{"id": "secret", "stake": 5}]}) == {
         "bets": [{"id": "str", "stake": "int"}]}
+
+
+# ---------------------------------------------------------------- the bets socket
+
+SOCKET_REPLY = {"initial": {
+    "nextToDate": "2026-11-01T00:00:00Z",
+    "events": {"77": {"eventDisplayName": "UTA Mammoth @ LA Kings", "sportId": "8"}},
+    "bets": [
+        {"betId": "DK1", "type": "Parlay", "status": "Settled", "settlementStatus": "Won",
+         "displayOdds": "+200", "stake": 10, "potentialReturns": 45, "returns": 30,
+         "numberOfSelections": 2, "placementDate": "2026-11-08T18:00:00.000Z",
+         "settlementDate": "2026-11-08T23:00:00.000Z",
+         "selections": [
+             {"eventId": "77", "selectionDisplayName": "UTA Mammoth",
+              "marketDisplayName": "Moneyline", "displayOdds": "\u2212105",
+              "settlementStatus": "Won"},
+             {"eventId": "99", "selectionDisplayName": "Over 5.5",
+              "marketDisplayName": "Total", "displayOdds": "+100", "settlementStatus": "Won"}]},
+        {"betId": "DK2", "type": "Single", "status": "Settled", "settlementStatus": "Lost",
+         "displayOdds": "\u2212110", "stake": 5, "potentialReturns": 9.55, "returns": 0,
+         "placementDate": "2026-11-07T18:00:00.000Z", "selections": []}]}}
+
+
+def test_a_socket_reply_becomes_rows():
+    won, lost = (_norm(b) for b in dk_client._bets_in(SOCKET_REPLY))
+    # Paid what it returned, not what the slip once promised.
+    assert (won["status"], won["profit"], won["odds"]) == ("SETTLED_WIN", 20.0, 3.0)
+    assert (won["bet_type"], won["leg_count"]) == ("parlay", 2)
+    assert (won["time_placed"], won["time_settled"]) == (
+        "2026-11-08T18:00:00.000Z", "2026-11-08T23:00:00.000Z")
+    leg, other = json.loads(won["legs"])
+    assert (leg["event"], leg["selection"], leg["market"], leg["odds_american"],
+            leg["result"]) == ("UTA Mammoth @ LA Kings", "UTA Mammoth", "Moneyline", -105.0, "Won")
+    assert won["sport"] == "Ice Hockey"
+    assert other["event"] == ""
+    assert (lost["status"], lost["profit"], lost["bet_type"]) == ("SETTLED_LOSS", -5.0, "straight")
+
+
+class _SocketPage:
+    url = "https://sportsbook.draftkings.com/mybets"
+
+    def __init__(self, total, honours_skip=True, opens=True):
+        self.total, self.honours_skip, self.opens, self.asked = total, honours_skip, opens, []
+
+    async def goto(self, *a, **k):
+        pass
+
+    async def wait_for_timeout(self, ms):
+        pass
+
+    async def evaluate(self, script, arg=None):
+        if arg is None:
+            return self.opens
+        page = arg[0]["betsRequest"]["pagination"]
+        self.asked.append(page["skip"])
+        start = page["skip"] if self.honours_skip else 0
+        ids = range(self.total)[start:start + page["count"]]
+        return {"id": arg[1], "result": {"initial": {"bets": [{"betId": str(i)} for i in ids]}}}
+
+
+async def _sync(monkeypatch, page):
+    from types import SimpleNamespace
+    c = dk_client.DraftKingsClient()
+
+    async def opened():
+        return SimpleNamespace(page=page)
+    monkeypatch.setattr(c, "_open", opened)
+    return await c.fetch_all_settled_bets()
+
+
+@pytest.mark.asyncio
+async def test_sync_pages_to_the_end(monkeypatch):
+    page = _SocketPage(230)
+    assert len(await _sync(monkeypatch, page)) == 230
+    assert page.asked == [0, 100, 200]
+
+
+@pytest.mark.asyncio
+async def test_sync_stops_if_paging_is_ignored(monkeypatch):
+    page = _SocketPage(230, honours_skip=False)
+    assert len(await _sync(monkeypatch, page)) == 100
+    assert page.asked == [0, 100]
+
+
+@pytest.mark.asyncio
+async def test_sync_that_cannot_read_bets_says_so_rather_than_none(monkeypatch):
+    with pytest.raises(DraftKingsAuthError, match="didn't load"):
+        await _sync(monkeypatch, _SocketPage(5, opens=False))
+    page = _SocketPage(5)
+    page.url = "https://myaccount.draftkings.com/auth/login"
+    with pytest.raises(DraftKingsAuthError, match="log in|Log in|login again"):
+        await _sync(monkeypatch, page)
+    assert await _sync(monkeypatch, _SocketPage(0)) == []       # a truly empty account
+
+
+@pytest.mark.asyncio
+async def test_calendar_by_book(tmp_path):
+    from sharp_edge.db.sqlite import SQLiteDatabase
+    db = SQLiteDatabase(str(tmp_path / "t.db"))
+    await db.connect()
+    won = _norm(dk_client._bets_in(SOCKET_REPLY)[0])
+    await db.upsert_bet("u", won)
+    await db.upsert_bet("u", {**won, "bet_id": "F", "sportsbook": "Fanduel Sportsbook"})
+    split = await db.get_calendar_data("u", by_book=True)
+    assert [(r["sportsbook"], r["net_profit"]) for r in split] == [
+        ("DraftKings", 20.0), ("Fanduel Sportsbook", 20.0)]
+    [whole] = await db.get_calendar_data("u")
+    assert whole["net_profit"] == 40.0
+    await db.close()
