@@ -141,6 +141,7 @@ def _draftkings_auth(email: str, password: str, prior=None):
         # Reuse the prior session key so a re-login lands on the same browser
         # context slot rather than orphaning one.
         session_key=getattr(prior, "session_key", None),
+        device=getattr(prior, "device", None),
     )
 
 

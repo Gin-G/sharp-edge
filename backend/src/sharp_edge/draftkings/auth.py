@@ -131,6 +131,7 @@ class DraftKingsAuth:
         state: str = "CO",
         session_key: Optional[str] = None,
         storage_state: Optional[dict] = None,
+        device: Optional[dict] = None,
     ):
         self.email = email
         self.password = password
@@ -139,6 +140,10 @@ class DraftKingsAuth:
         # MFA step find the same half-finished browser.
         self.session_key = session_key or f"dk:{email or 'anon'}"
         self._storage: Optional[dict] = storage_state
+        # The browser state of the last login. Starting from it is what makes the
+        # next one look like the same device; it is not a session until login
+        # finishes, so ``token`` never reads it.
+        self.device = device or storage_state
         self._mfa_required = False
         self._authenticated_at: float = 0.0
         self._expires_at: float = 0.0
@@ -211,7 +216,9 @@ class DraftKingsAuth:
         if not self.can_relogin:
             raise DraftKingsAuthError("Email and password are required")
 
-        session = await _browser.open_session(self.session_key)
+        session = await _browser.open_session(
+            self.session_key, storage_state=self.device
+        )
         page = session.page
         try:
             await page.goto(
@@ -220,6 +227,8 @@ class DraftKingsAuth:
                 timeout=self._timeout(),
             )
             await self._raise_if_blocked(page)
+            if self.device and await self._already_in(page):
+                return await self._capture(page)
 
             await self._fill_first(page, _EMAIL_SELECTORS, self.email, "email")
             # Stepped flows hide the password until the email is submitted;
@@ -318,9 +327,15 @@ class DraftKingsAuth:
 
             if await self._mfa_visible(page):
                 self._mfa_required = True
+                if await self._has_code_field(page):
+                    raise DraftKingsMFARequired(
+                        "DraftKings sent a verification code. Enter it to finish "
+                        "signing in."
+                    )
+                await self._log_page(page)
                 raise DraftKingsMFARequired(
-                    "DraftKings sent a verification code. Enter it to finish "
-                    "signing in."
+                    "DraftKings wants to confirm it's you, and isn't showing a box "
+                    f"for a code. {await self._page_says(page)}"
                 )
 
             found = await self._read_error(page)
@@ -338,8 +353,8 @@ class DraftKingsAuth:
         if await self._has_session_cookie(page):
             return await self._capture(page)
         raise DraftKingsAuthError(
-            "Timed out waiting for DraftKings to complete the login. The page "
-            "may have changed shape — check the selectors in draftkings/auth.py."
+            f"DraftKings didn't finish the login. {await self._page_says(page)} "
+            "Wait a while before trying again: repeated attempts can lock an account."
         )
 
     async def _settle_code(self, page, before: Optional[str]) -> str:
@@ -385,6 +400,36 @@ class DraftKingsAuth:
         )
 
     @staticmethod
+    async def _already_in(page) -> bool:
+        """Did the login page wave us through on the cookies we brought?"""
+        for _ in range(10):
+            if _SUCCESS_URL.match(page.url or ""):
+                return True
+            for sel in _EMAIL_SELECTORS[:2]:
+                if await page.locator(sel).first.is_visible():
+                    return False
+            await page.wait_for_timeout(500)
+        return False
+
+    async def _has_code_field(self, page) -> bool:
+        for sel in _MFA_SELECTORS:
+            try:
+                if await page.locator(sel).first.is_visible():
+                    return True
+            except Exception:
+                continue
+        return await self._boxed_code_inputs(page) is not None
+
+    @staticmethod
+    async def _page_says(page) -> str:
+        """The page's own words, for the person whose account it is."""
+        try:
+            text = " ".join((await page.inner_text("body", timeout=1000)).split())
+        except Exception:
+            return ""
+        return f'Its page says: "{text[:300]}"' if text else ""
+
+    @staticmethod
     async def _click_verify(page) -> None:
         button = page.get_by_role("button", name=_MFA_SUBMIT).first
         try:
@@ -410,7 +455,11 @@ class DraftKingsAuth:
                         .map(b => b.innerText.trim().slice(0, 40)).slice(0, 15),
                     inputs: [...document.querySelectorAll('input')]
                         .map(i => [i.type, i.name, i.id, i.maxLength].join('|')).slice(0, 15),
+                    text: document.body.innerText.slice(0, 500),
                 })"""
+            )
+            shape["text"] = re.sub(
+                r"\d", "#", re.sub(r"\S+@\S+", "<email>", " ".join(shape["text"].split()))
             )
             logger.warning("draftkings: sign-in stuck on %s", shape)
         except Exception as e:
@@ -433,7 +482,7 @@ class DraftKingsAuth:
         return self.token
 
     def renewed(self, storage: dict) -> None:
-        self._storage = storage
+        self._storage = self.device = storage
         self._expires_at, self._exp_assumed = _read_expiry(storage)
 
     def signed_out(self) -> None:

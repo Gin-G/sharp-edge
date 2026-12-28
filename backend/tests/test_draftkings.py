@@ -528,3 +528,15 @@ async def test_a_finished_login_keeps_no_password(monkeypatch):
     auth.signed_out()
     assert not auth.can_relogin
     assert await auth.ensure_token() == auth.token      # tries the cookies, sends no code
+
+
+def test_a_new_login_starts_from_the_last_ones_browser():
+    """Otherwise DraftKings sees a new device every time and asks who it is."""
+    prior = DraftKingsAuth("a@b.c", "")
+    prior.renewed(_storage([{"name": "device", "value": "x"}]))
+    prior.signed_out()
+    auth = BOOKS["draftkings"].auth_factory("a@b.c", "pw", prior)
+    assert auth.device == prior.storage_state
+    # An attempt abandoned half way doesn't forget it.
+    assert BOOKS["draftkings"].auth_factory("a@b.c", "pw", auth).device == auth.device
+    assert auth.token is None           # known device, not signed in
