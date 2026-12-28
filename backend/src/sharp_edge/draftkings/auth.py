@@ -102,6 +102,8 @@ _MFA_PAGE_MARKERS = re.compile(
     re.I,
 )
 _BOT_MARKERS = re.compile(r"access denied|reference\s*#\d+|errors\.edgesuite\.net", re.I)
+# DraftKings' own page for a login request that never got an answer.
+_REFUSED_MARKERS = re.compile(r"you.re off our grid", re.I)
 _ERROR_SELECTORS = (
     '[role="alert"]',
     '[class*="error" i]',
@@ -494,6 +496,16 @@ class DraftKingsAuth:
             body = await page.inner_text("body", timeout=1000)
         except Exception:
             return
+        if _REFUSED_MARKERS.search(body or ""):
+            await self._log_page(page)
+            self._mfa_required = False
+            await _browser.close_session(self.session_key)
+            raise DraftKingsBotBlocked(
+                'DraftKings answered the login with its "Network Error" page, so '
+                "no code was sent and you are not signed in. It is probably "
+                "turning away automated logins. Don't keep retrying: repeated "
+                "attempts can lock an account."
+            )
         if _BOT_MARKERS.search(body or "") and len(body or "") < 2000:
             raise DraftKingsBotBlocked(
                 "DraftKings' bot protection blocked the login even from a real "
@@ -590,13 +602,22 @@ class DraftKingsAuth:
                 continue
         return None
 
-    @staticmethod
-    async def _has_session_cookie(page) -> bool:
+    async def _has_session_cookie(self, page) -> bool:
+        """Has this login set a session cookie? The ones carried over from the
+        last login are there from the start and prove nothing."""
         try:
             cookies = await page.context.cookies()
         except Exception:
             return False
-        return any(_is_session_cookie(c.get("name", "")) for c in cookies)
+        brought = {
+            (c.get("name"), c.get("value"))
+            for c in (self.device or {}).get("cookies") or []
+        }
+        return any(
+            _is_session_cookie(c.get("name", ""))
+            and (c.get("name"), c.get("value")) not in brought
+            for c in cookies
+        )
 
     # ------------------------------------------------------------------
     # Serialization

@@ -7,6 +7,7 @@ what a page became and what a payload meant, which is where the bugs live.
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from sharp_edge.draftkings import client as dk_client
 from sharp_edge.draftkings.auth import (
     DraftKingsAuth,
     DraftKingsAuthError,
+    DraftKingsBotBlocked,
     _is_session_cookie,
     _read_expiry,
 )
@@ -427,7 +429,6 @@ class _SocketPage:
 
 
 async def _sync(monkeypatch, page, auth=None):
-    from types import SimpleNamespace
     c = dk_client.DraftKingsClient(auth=auth)
 
     async def opened():
@@ -504,7 +505,6 @@ async def test_the_failure_log_holds_no_token_or_amount(monkeypatch, caplog):
 
 @pytest.mark.asyncio
 async def test_a_sync_saves_the_cookies_draftkings_renewed(monkeypatch):
-    from types import SimpleNamespace
     fresh = _storage([{"name": "session", "value": "new", "expires": time.time() + 9e5}])
     page = _SocketPage(3)
 
@@ -519,7 +519,6 @@ async def test_a_sync_saves_the_cookies_draftkings_renewed(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_finished_login_keeps_no_password(monkeypatch):
-    from types import SimpleNamespace
 
     async def state():
         return _storage([{"name": "session", "value": "x"}])
@@ -540,3 +539,39 @@ def test_a_new_login_starts_from_the_last_ones_browser():
     # An attempt abandoned half way doesn't forget it.
     assert BOOKS["draftkings"].auth_factory("a@b.c", "pw", auth).device == auth.device
     assert auth.token is None           # known device, not signed in
+
+
+@pytest.mark.asyncio
+async def test_cookies_from_the_last_login_are_not_a_new_one():
+    old = {"name": "session_id", "value": "old", "domain": ".draftkings.com"}
+    auth = DraftKingsAuth("a@b.c", "pw", device={"cookies": [old]})
+    jar = [old]
+
+    async def cookies():
+        return jar
+
+    page = SimpleNamespace(context=SimpleNamespace(cookies=cookies))
+    assert not await auth._has_session_cookie(page)
+    jar.append({**old, "value": "new"})
+    assert await auth._has_session_cookie(page)
+
+
+@pytest.mark.asyncio
+async def test_draftkings_network_error_page_is_not_a_login():
+    async def text(*_, **__):
+        return "Sign Up Network Error Sorry, you're off our grid. Try Again"
+
+    async def shape(*_):
+        return {"text": "Network Error"}
+
+    async def wait(_):
+        pass
+
+    page = SimpleNamespace(
+        url="https://myaccount.draftkings.com/auth/login",
+        inner_text=text, evaluate=shape, wait_for_timeout=wait,
+    )
+    auth = DraftKingsAuth("a@b.c", "pw")
+    with pytest.raises(DraftKingsBotBlocked, match="not signed in"):
+        await auth._settle(page)
+    assert not auth.token
