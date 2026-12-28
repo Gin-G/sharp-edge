@@ -402,6 +402,7 @@ def test_a_socket_reply_becomes_rows():
 
 
 class _SocketPage:
+    labels = ["Balance $12.50", "Settled"]
     url = "https://sportsbook.draftkings.com/mybets"
 
     def __init__(self, total, honours_skip=True, opens=True):
@@ -414,6 +415,8 @@ class _SocketPage:
         pass
 
     async def evaluate(self, script, arg=None):
+        if arg is None and 'querySelectorAll' in script:
+            return self.labels
         if arg is None:
             return self.opens
         page = arg[0]["betsRequest"]["pagination"]
@@ -472,3 +475,23 @@ async def test_calendar_by_book(tmp_path):
     [whole] = await db.get_calendar_data("u")
     assert whole["net_profit"] == 40.0
     await db.close()
+
+
+@pytest.mark.asyncio
+async def test_a_signed_out_bets_page_asks_for_a_login(monkeypatch):
+    page = _SocketPage(5, opens=False)
+    page.labels = ["Sign Up", "Log In"]
+    with pytest.raises(DraftKingsAuthError, match="no longer recognises"):
+        await _sync(monkeypatch, page)
+
+
+@pytest.mark.asyncio
+async def test_the_failure_log_holds_no_token_or_amount(monkeypatch, caplog):
+    c = dk_client.DraftKingsClient()
+    c._note("socket", "wss://gateway.x.dkapis.com/dkusco/ws?format=json&jwt=SECRET")
+    c._note("200", "https://api.draftkings.com/account/v1/12345678/x?t=SECRET")
+    assert c._trail == ["socket wss://gateway.x.dkapis.com/dkusco/ws",
+                        "200 https://api.draftkings.com/account/v1/#/x"]
+    with pytest.raises(DraftKingsAuthError):
+        await _sync(monkeypatch, _SocketPage(5, opens=False))
+    assert "Balance $##.##" in caplog.text and "12.50" not in caplog.text

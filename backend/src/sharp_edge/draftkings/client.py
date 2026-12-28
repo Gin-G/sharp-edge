@@ -29,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 MY_BETS_URL = "https://sportsbook.draftkings.com/mybets"
 
+# Requests worth noting when a sync fails.
+_ACCOUNT_URL = re.compile(r"wager|jwt|token|auth|account|mybets", re.I)
+_LOGGED_OUT = re.compile(r"^\s*(log ?in|sign ?in)\s*$", re.I)
 _LOGIN_URL = re.compile(r"draftkings\.com/(auth/)?(log-?in|sign-?in)", re.I)
 
 _PAGE_SIZE = 100
@@ -42,7 +45,8 @@ _KEEP_SOCKET = """
   window.WebSocket = class extends Native {
     constructor(...args) {
       super(...args);
-      if (String(args[0]).includes('dkapis.com')) window.__betsSocket = this;
+      const url = String(args[0]);
+      if (url.includes('dkapis.com') || url.includes('jwt=')) window.__betsSocket = this;
     }
   };
 })();
@@ -98,14 +102,33 @@ class DraftKingsClient:
         self._auth = auth
         self._session_key = session_key
         self._session = None
+        self._trail: list[str] = []
 
     async def _open(self):
         if self._session is None:
             self._session = await _browser.open_session(
                 self._session_key, storage_state=self._storage
             )
-            await self._session.page.add_init_script(_KEEP_SOCKET)
+            page = self._session.page
+            await page.add_init_script(_KEEP_SOCKET)
+            page.on("websocket", lambda ws: self._note("socket", ws.url))
+            page.on("worker", lambda w: self._note("worker", w.url))
+            page.on("response", self._on_response)
         return self._session
+
+    def _on_response(self, response) -> None:
+        if response.request.resource_type in ("fetch", "xhr", "document") and (
+                response.status >= 400 or _ACCOUNT_URL.search(response.url.split("?")[0])):
+            self._note(str(response.status), response.url)
+
+    def _note(self, what: str, url: str) -> None:
+        """Remember what the page did, for the log if the sync fails. The query
+        string is where tokens travel and digits are where account ids do."""
+        if len(self._trail) < 60:
+            where = re.sub(r"\d{4,}", "#", (url or "").split("?")[0])[:140]
+            entry = f"{what} {where}"
+            if entry not in self._trail:
+                self._trail.append(entry)
 
     async def fetch_all_settled_bets(self, max_pages: int = _MAX_PAGES) -> list[dict]:
         """Every settled bet on the account, newest first."""
@@ -134,9 +157,8 @@ class DraftKingsClient:
         logger.warning("draftkings: %d settled bets", len(bets))
         return list(bets.values())
 
-    @staticmethod
-    async def _wait_for_socket(page, timeout_ms: int) -> None:
-        for _ in range(timeout_ms // 500):
+    async def _wait_for_socket(self, page, timeout_ms: int) -> None:
+        for n in range(timeout_ms // 500):
             if _LOGIN_URL.search(page.url or ""):
                 raise DraftKingsAuthError(
                     "DraftKings asked for a login again. Log in from Settings to "
@@ -147,12 +169,39 @@ class DraftKingsClient:
                     return
             except Exception:       # mid-navigation
                 pass
+            if n == 20:             # ten seconds in: it may be waiting to be asked
+                await self._click_settled(page)
             await page.wait_for_timeout(500)
-        logger.warning("draftkings: no bets socket on %s", (page.url or "").split("?")[0])
+        labels = await self._labels(page)
+        logger.warning("draftkings: no bets socket on %s; labels %s; trail %s",
+                       (page.url or "").split("?")[0], labels, self._trail)
+        if any(_LOGGED_OUT.match(t) for t in labels):
+            raise DraftKingsAuthError(
+                "DraftKings no longer recognises the login. Log in again from Settings."
+            )
         raise DraftKingsAuthError(
             "DraftKings' My Bets page didn't load your bets. Try the sync again; if "
             "it keeps happening, log in again."
         )
+
+    @staticmethod
+    async def _click_settled(page) -> None:
+        try:
+            await page.get_by_text(re.compile(r"^\s*settled\s*$", re.I)).first.click(timeout=1500)
+        except Exception:
+            pass
+
+    @staticmethod
+    async def _labels(page) -> list[str]:
+        """Button, tab and heading text, with every digit masked."""
+        try:
+            found = await page.evaluate(
+                "[...document.querySelectorAll('button,[role=tab],h1,h2,a[href*=login]')]"
+                ".map(e => (e.innerText || '').trim()).filter(Boolean).slice(0, 40)"
+            )
+        except Exception:
+            return []
+        return [re.sub(r"\d", "#", t)[:30] for t in found or [] if isinstance(t, str)]
 
     @staticmethod
     async def _ask(page, skip: int) -> dict:
