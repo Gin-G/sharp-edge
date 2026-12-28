@@ -146,6 +146,8 @@ class DraftKingsAuth:
         # next one look like the same device; it is not a session until login
         # finishes, so ``token`` never reads it.
         self.device = device or storage_state
+        # The logged-in browser, held for the sync that follows a login.
+        self._live = None
         self._mfa_required = False
         self._authenticated_at: float = 0.0
         self._expires_at: float = 0.0
@@ -468,12 +470,16 @@ class DraftKingsAuth:
             logger.warning("draftkings: sign-in stuck, page unreadable: %s", e)
 
     async def _capture(self, page) -> str:
-        """Freeze the authenticated session: cookies plus localStorage."""
+        """Save the session, and leave its browser open for the first sync.
+
+        A copy of the cookies was not enough: My Bets opened from one came up
+        signed out. The sync therefore reads bets in this same tab, and closes
+        it; one nobody uses is reaped.
+        """
+        await self._land(page)
         self._authenticated_at = time.time()
         self.renewed(await page.context.storage_state())
-        # Left open, this page would go on renewing the same session and
-        # invalidate the copy just taken.
-        await _browser.close_session(self.session_key)
+        self._live = _browser.get_session(self.session_key)
         # Every login texts a code, so only the user may start one. Keeping the
         # password would let the daily sync do it at dawn.
         self.password = ""
@@ -482,6 +488,32 @@ class DraftKingsAuth:
             len(self._storage.get("cookies", [])), self._exp_assumed,
         )
         return self.token
+
+    @staticmethod
+    async def _land(page) -> None:
+        """Let the login finish handing over to the sportsbook, which sets its
+        own cookies after the login page has already been left."""
+        try:
+            for _ in range(30):
+                if "//sportsbook." in (page.url or ""):
+                    break
+                await page.wait_for_timeout(500)
+            logger.warning("draftkings: login landed on %s", (page.url or "").split("?")[0])
+            await page.wait_for_load_state("load", timeout=10000)
+            await page.wait_for_timeout(3000)
+        except Exception as e:
+            logger.warning("draftkings: landing page didn't settle: %s", type(e).__name__)
+
+    def live_session(self):
+        """The browser this login finished in, while it is still open."""
+        if self._live is not None and _browser.get_session(self.session_key) is not self._live:
+            self._live = None
+        return self._live
+
+    async def close_live(self) -> None:
+        if self.live_session() is not None:
+            await _browser.close_session(self.session_key)
+        self._live = None
 
     def renewed(self, storage: dict) -> None:
         self._storage = self.device = storage

@@ -129,3 +129,8 @@ keeps a handle on that socket and sends the same request filtered to settled bet
 100 at a time. The format is undocumented and came from public projects that read
 the same socket. The first reply's field names (no values) are logged on every sync,
 so compare those with `normalize_bet` if a column comes out blank.
+
+The sync after a login runs in the login's own tab, once it has landed on the
+sportsbook. Until 2026-12-28 it copied the cookies into a new browser, and My Bets
+came up signed out there every time. Whether later syncs from the saved cookies
+work is unknown; if they don't, each sync needs a login.

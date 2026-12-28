@@ -575,3 +575,42 @@ async def test_draftkings_network_error_page_is_not_a_login():
     with pytest.raises(DraftKingsBotBlocked, match="not signed in"):
         await auth._settle(page)
     assert not auth.token
+
+
+@pytest.mark.asyncio
+async def test_the_first_sync_uses_the_login_browser_then_closes_it(monkeypatch):
+    from sharp_edge.draftkings import browser
+    closed = []
+
+    async def noop(*_, **__):
+        pass
+
+    async def state():
+        return _storage([{"name": "session", "value": "x"}])
+
+    async def close():
+        closed.append(1)
+    context = SimpleNamespace(storage_state=state, close=close)
+    page = SimpleNamespace(
+        url="https://sportsbook.draftkings.com/", context=context, wait_for_timeout=noop,
+        wait_for_load_state=noop, add_init_script=noop, on=lambda *_: None,
+    )
+    auth = DraftKingsAuth("a@b.c", "pw", session_key="dk:live-test")
+    live = browser.LiveSession(context=context, page=page)
+    monkeypatch.setitem(browser._sessions, "dk:live-test", live)
+    await auth._capture(page)
+    assert not closed
+
+    client = dk_client.DraftKingsClient(auth=auth, session_key="dk:live-test:sync")
+    assert await client._open() is live
+    await client.close()
+    assert not closed and auth.live_session() is live      # failed: kept for a retry
+    client._finished = True
+    await client.close()
+    assert closed and auth.live_session() is None
+
+    # A later login's browser under the same key is not this one's to use.
+    auth._live = live
+    monkeypatch.setitem(browser._sessions, "dk:live-test",
+                        browser.LiveSession(context=context, page=page))
+    assert auth.live_session() is None

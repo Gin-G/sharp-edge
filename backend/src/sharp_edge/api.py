@@ -432,7 +432,9 @@ async def logout_book(book: str, request: Request, uid: str = Depends(get_uid)):
         books.get_book(book)
     except ValueError as e:
         raise HTTPException(404, str(e))
-    _auth.pop((book, uid), None)
+    gone = _auth.pop((book, uid), None)
+    if hasattr(gone, "close_live"):
+        await gone.close_live()
     try:
         await _db.set_sync_state(uid, books.session_key(book), "")
     except Exception:

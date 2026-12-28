@@ -103,10 +103,14 @@ class DraftKingsClient:
         self._session_key = session_key
         self._session = None
         self._trail: list[str] = []
+        self._finished = False      # read the bets, or found itself signed out
 
     async def _open(self):
         if self._session is None:
-            self._session = await _browser.open_session(
+            live = self._auth.live_session() if self._auth is not None else None
+            logger.warning("draftkings: syncing in %s",
+                           "the login's own browser" if live else "a new browser")
+            self._session = live or await _browser.open_session(
                 self._session_key, storage_state=self._storage
             )
             page = self._session.page
@@ -156,6 +160,7 @@ class DraftKingsClient:
                 break
         logger.warning("draftkings: %d settled bets", len(bets))
         await self._keep_session(page)
+        self._finished = True
         return list(bets.values())
 
     async def _wait_for_socket(self, page, timeout_ms: int) -> None:
@@ -194,6 +199,7 @@ class DraftKingsClient:
             self._auth.renewed(await page.context.storage_state())
 
     def _signed_out(self) -> None:
+        self._finished = True
         if self._auth is not None:
             self._auth.signed_out()
 
@@ -339,6 +345,10 @@ class DraftKingsClient:
 
     async def close(self) -> None:
         await _browser.close_session(self._session_key)
+        # A sync that failed while signed in can be retried in the same browser,
+        # which saves another login and code. The reaper has it otherwise.
+        if self._auth is not None and self._finished:
+            await self._auth.close_live()
         self._session = None
 
 
