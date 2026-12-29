@@ -188,6 +188,7 @@ def _do_warm(target_date: date, replace: bool = False) -> None:
             tracking.resolve_pending()
             # Legs are graded above; the card they belong to settles from them.
             tracking.resolve_parlays()
+            tracking.record_closes()
         except Exception:
             logger.exception("[batters] pick tracking failed")
     except Exception as e:

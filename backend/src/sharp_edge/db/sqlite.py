@@ -1039,6 +1039,11 @@ class SQLiteDatabase(BetDatabase):
         )
         await self._db.commit()
 
+    async def set_parlay_legs(self, pick_date: str, legs: str) -> None:
+        await self._db.execute(
+            "UPDATE model_parlays SET legs = ? WHERE pick_date = ?", (legs, pick_date))
+        await self._db.commit()
+
     async def delete_picks(
         self, screen: str, pick_date: str, unresolved_only: bool = True
     ) -> int:

@@ -283,6 +283,7 @@ export interface ParlayRecord {
   sweep_rate: number | null;
   roi: number | null;
   avg_legs: number | null;
+  clv: { legs: number; mean_pts: number | null; beat_close: number | null; same: number | null; median_mins: number | null };
   parlays: {
     pick_date: string;
     leg_count: number;
@@ -292,7 +293,7 @@ export interface ParlayRecord {
     result: 'WIN' | 'LOSS' | 'VOID' | null;
     legs_won: number | null;
     legs_settled: number | null;
-    legs: { batter: string; team: string | null; fd_odds: number | null }[];
+    legs: { batter: string; team: string | null; fd_odds: number | null; close_odds?: number | null; clv: number | null }[];
   }[];
 }
 

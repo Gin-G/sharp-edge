@@ -1144,6 +1144,13 @@ class PostgresDatabase(BetDatabase):
                 result, legs_won, legs_settled, _date.fromisoformat(pick_date),
             )
 
+    async def set_parlay_legs(self, pick_date: str, legs: str) -> None:
+        from datetime import date as _date
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE model_parlays SET legs = $1 WHERE pick_date = $2",
+                legs, _date.fromisoformat(pick_date))
+
     async def delete_picks(
         self, screen: str, pick_date: str, unresolved_only: bool = True
     ) -> int:

@@ -70,6 +70,7 @@ def tracked_db(tmp_path, monkeypatch):
         tracking, "_boxscore_batting_for_date",
         lambda dstr: dict(_SYNTHETIC_BOXSCORE.get(dstr, {})),
     )
+    monkeypatch.setattr(tracking.mlb_close, "day_prices", lambda day: None)
 
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_forever, daemon=True)

@@ -20,6 +20,7 @@ backend/src/sharp_edge/
   batters.py, homers.py, lineup.py   MLB screens
   nfl/              NFL prop board: projections (from NFL-API), screen, gamemodel/gamesim, altparlay, tracking
   nba/              NBA prop board: data (ESPN), odds (FanDuel), model, screen, tracking, backtest
+  mlb_close.py      Closing prices for the MLB card, read back from data/odds/ on GitHub
   shop.py           FanDuel vs DraftKings game lines: best price, arbitrage, middles
   fanduel/, draftkings/, oddsapi/    Book clients (FanDuel auth/odds; DK via browser; The Odds API aggregator)
   books.py, pricing.py, bundle.py, tracking.py, analysis.py

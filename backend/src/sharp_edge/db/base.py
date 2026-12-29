@@ -357,6 +357,11 @@ class BetDatabase(ABC):
         self, pick_date: str, result: str, legs_won: int, legs_settled: int
     ) -> None: ...
 
+    @abstractmethod
+    async def set_parlay_legs(self, pick_date: str, legs: str) -> None:
+        """Rewrite a card's legs (JSON). Only for adding closing prices: what was
+        picked, and the price it was picked at, stay as frozen."""
+
     # ------------------------------------------------------------------
     # NFL props.
     #

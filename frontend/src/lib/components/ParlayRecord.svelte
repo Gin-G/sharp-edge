@@ -31,6 +31,13 @@
     if (v === null || v === undefined) return '—';
     return v >= 0 ? `+${v}` : `${v}`;
   }
+  function pts(v: number): string {
+    return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
+  }
+  function meanClv(legs: { clv: number | null }[]): number | null {
+    const got = legs.map((l) => l.clv).filter((v): v is number => v !== null && v !== undefined);
+    return got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
+  }
   function resultClass(r: string | null): string {
     if (r === 'WIN') return 'bg-emerald-600/20 text-emerald-300 border-emerald-600/30';
     if (r === 'LOSS') return 'bg-rose-600/20 text-rose-300 border-rose-600/30';
@@ -60,6 +67,13 @@
         {#if data.pending}· {data.pending} pending{/if}
       </span>
     {/if}
+    {#if data?.clv?.mean_pts != null}
+      <p class="w-full text-xs text-slate-500">
+        Against FanDuel's last price before first pitch: {pts(data.clv.mean_pts)} pts on average over
+        {data.clv.legs} legs; {data.clv.beat_close?.toFixed(0)}% beat it, {data.clv.same?.toFixed(0)}% matched it.
+        FanDuel's margin is about 4 pts, so a real edge needs roughly +4.
+      </p>
+    {/if}
   </div>
 
   {#if loading}
@@ -78,18 +92,23 @@
             <th class="text-left px-5 py-3">Date</th>
             <th class="text-right px-3 py-3">Legs</th>
             <th class="text-right px-3 py-3">Price</th>
+            <th class="text-right px-3 py-3 whitespace-nowrap">vs close</th>
             <th class="text-left px-3 py-3">Card</th>
             <th class="text-center px-5 py-3">Result</th>
           </tr>
         </thead>
         <tbody>
           {#each visible as p (p.pick_date)}
+            {@const clv = meanClv(p.legs ?? [])}
             <tr class="border-b border-border/50 hover:bg-surface-600/30">
               <td class="px-5 py-2 text-slate-400 text-xs whitespace-nowrap">{p.pick_date}</td>
               <td class="px-3 py-2 text-right tabular-nums text-slate-300">
                 {p.leg_count}{#if p.result === 'LOSS' && p.legs_won !== null}<span class="text-xs text-slate-500"> ({p.legs_won} hit)</span>{/if}
               </td>
               <td class="px-3 py-2 text-right tabular-nums text-slate-200">{fmtOdds(p.american)}</td>
+              <td class="px-3 py-2 text-right tabular-nums text-xs {clv === null || clv === 0 ? 'text-slate-500' : clv > 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                {clv === null ? '—' : pts(clv)}
+              </td>
               <td class="px-3 py-2 text-slate-400 text-xs">
                 {(p.legs ?? []).map((l) => l.batter).join(', ')}
               </td>

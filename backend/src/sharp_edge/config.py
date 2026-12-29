@@ -138,6 +138,10 @@ class Settings(BaseSettings):
     # so no credential; override for a local instance.
     nfl_api_base: str = "https://nfl-api.nickknows.net"
 
+    # Where the MLB odds archive (data/odds/, committed by CI) is read back from.
+    odds_archive_url: str = (
+        "https://raw.githubusercontent.com/Gin-G/sharp-edge/main/data/odds")
+
     @property
     def google_enabled(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)

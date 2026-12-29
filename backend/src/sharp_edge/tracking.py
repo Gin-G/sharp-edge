@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 import pybaseball as pb
 
-from sharp_edge import pricing
+from sharp_edge import mlb_close, pricing
 from sharp_edge._data import (
     DEAD_STATES_SUBSTRINGS,
     _HIT_EVENTS,
@@ -434,9 +434,46 @@ def resolve_parlays() -> dict:
     return {"pending": len(pending), "settled": settled}
 
 
+def record_closes() -> dict:
+    """Add closing prices to every past card that hasn't been checked for them.
+
+    Never raises: a card without its close is still a settled card, and a failed
+    read is simply tried again on the next sweep.
+    """
+    done = failed = 0
+    for par in _run_db(_db.list_parlays()):
+        day = date.fromisoformat(par["pick_date"])
+        legs = _legs_of(par)
+        if not mlb_close.is_complete(day) or all("close_odds" in l for l in legs):
+            continue
+        try:
+            prices = mlb_close.day_prices(day)
+            if prices is None and (date.today() - day).days <= mlb_close.GIVE_UP_DAYS:
+                continue
+            legs = mlb_close.attach(legs, par["created_at"], prices)
+            _run_db(_db.set_parlay_legs(par["pick_date"], json.dumps(legs)))
+            done += 1
+        except Exception as e:
+            logger.warning("[tracking] closing prices for %s failed: %r", day, e)
+            failed += 1
+            if failed >= 3:      # the archive is unreachable, not one bad file
+                break
+    if done or failed:
+        logger.info("[tracking] closing prices: %d card(s) done, %d failed", done, failed)
+    return {"cards": done, "failed": failed}
+
+
+def _legs_of(par: dict) -> list[dict]:
+    legs = par.get("legs") or []
+    return json.loads(legs) if isinstance(legs, str) else legs
+
+
 def parlay_track_record(since: Optional[str] = None) -> dict:
-    """Cards played, cards cashed, and what a flat stake would have returned."""
+    """Cards played, cards cashed, what a flat stake would have returned, and
+    whether the prices taken beat the close."""
     rows = _run_db(_db.list_parlays(since=since))
+    for r in rows:
+        r["legs"] = [{**l, "clv": mlb_close.clv(l)} for l in _legs_of(r)]
     decided = [r for r in rows if r.get("result") in ("WIN", "LOSS")]
     wins = [r for r in decided if r["result"] == "WIN"]
     staked = len(decided)
@@ -451,6 +488,7 @@ def parlay_track_record(since: Optional[str] = None) -> dict:
         "sweep_rate": round(100 * len(wins) / staked, 1) if staked else None,
         "roi": round(100 * (returned - staked) / staked, 1) if staked else None,
         "avg_legs": round(sum(r["leg_count"] for r in rows) / len(rows), 1) if rows else None,
+        "clv": mlb_close.summarise([l for r in rows for l in r["legs"]]),
         "parlays": rows,
     }
 
@@ -745,6 +783,7 @@ def _safe_resolve() -> None:
     try:
         resolve_pending()
         resolve_parlays()
+        record_closes()
     except Exception:
         logger.exception("[tracking] resolve sweep failed")
 

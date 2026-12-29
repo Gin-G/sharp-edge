@@ -88,7 +88,8 @@ DraftKings.
 - [x] Line shopping: pull the same market across connected books and surface the best price
 - [x] Attach live odds to each screen pick so the track record reports ROI, not just hit rate
 - [x] Arbitrage and middling detection across books
-- [ ] Closing line value for MLB picks (NBA and NFL records already report it)
+- [x] Closing line value for MLB picks (NBA and NFL records already report it)
+- [ ] Judge the refitted MLB model on closing line value once it has 100+ card legs in 2027 — the first 78 legs, nearly all the old model, averaged +0.1 pts against a 4-pt margin (EXPERIMENTS.md)
 - [x] Kelly sizing on the card — quarter-Kelly stake shown with the parlay price
 - [x] Scheduled sync as a K8s CronJob instead of startup-only warm-up
 - [x] NBA prop board: points, rebounds, assists, threes and PRA projections from ESPN box scores, priced against FanDuel and settled daily

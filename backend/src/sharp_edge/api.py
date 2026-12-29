@@ -1405,7 +1405,8 @@ async def picks_resolve():
     tracking = _get_tracking()
     picks = await asyncio.to_thread(tracking.resolve_pending)
     cards = await asyncio.to_thread(tracking.resolve_parlays)
-    return {**picks, "parlays": cards}
+    closes = await asyncio.to_thread(tracking.record_closes)
+    return {**picks, "parlays": cards, "closes": closes}
 
 
 @app.post("/picks/regenerate-today", dependencies=[Depends(require_maintenance)])

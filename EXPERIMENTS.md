@@ -950,19 +950,19 @@ over days. "Shipped" is a refit of the live features on each half.
 bet went 75.0% -> 75.8% in one half and 73.8% -> 72.2% in the other. It is also
 not reliably better than the guess, which matched the real slot 59.5% of the time.
 
-**The price already has it by the time the lineup is out.** 10,588 priced
+**The price already has it by the time the lineup is out.** 10,563 priced
 starters, 2026-08-10 on, after the training window. Coefficient on projected
 at-bats from the actual slot, fitted alongside FanDuel's price:
 
     price captured        n       slot beyond price
-    6h+ before          8,121     +0.148 [-0.006, +0.297]
-    2-6h before         7,853     +0.120 [-0.049, +0.270]
-    under 2h            7,227     +0.078 [-0.089, +0.252]
+    6h+ before          8,118     +0.151 [+0.002, +0.307]
+    2-6h before         7,851     +0.120 [-0.038, +0.294]
+    under 2h            6,478     +0.079 [-0.088, +0.255]
 
 Batters moved up three or more spots are the tempting case: 65% hits, and at
-early prices +2.4% ROI [-7.9, +11.0] on 335. That is not distinguishable from
+early prices +2.4% ROI [-8.6, +10.9] on 335. That is not distinguishable from
 zero, and nobody could have known the move at that price. Under two hours out it
-is -0.3% [-9.8, +9.8].
+is -2.7% [-13.8, +7.4] on 261.
 
 **The top end looks fine now.** Live picks from 2026-08-10 on, rescored with the
 current model: 0.70 and above says 71.6% and hit 73.5% (n=98). The regression in
@@ -972,6 +972,34 @@ rather than a clean test, but there is no overconfidence left here to explain.
 **Conclusion.** Don't build a live lineup feed for the model's sake. The one use
 left for it is avoiding men who aren't playing: 68 of 482 live picks since
 2026-08-10 were void.
+
+## Closing line value on the card: about zero (Dec 2026)
+
+Do the card's prices beat FanDuel's last price before first pitch? Wins and
+losses take a season to answer whether picks are good; this takes weeks.
+
+**Setup.** 33 cards, 2026-08-21 to 2026-09-25, 91 legs. The close is the last
+archived price before first pitch and after the card was made, which exists for
+78 legs, at a median 104 minutes out. Positive means the price got shorter.
+
+    all legs                    78     +0.07 pts  [-0.23, +0.37]
+    close within 2h             43     -0.03 pts  [-0.52, +0.45]
+    close within 1h             26     +0.35 pts  [-0.23, +0.89]
+    whole board, same window 4,566     -0.30 pts
+
+37% got shorter, 28% didn't move, 35% got longer. The card does a shade better
+than the board as a whole and nowhere near enough: FanDuel's margin on this
+market is about four points (priced starters hit 60.9% against 65.1% implied), so
+a leg has to beat the close by roughly that much to be worth betting. Only the
+"yes" side is posted, so the margin can't be taken out of either price.
+
+The results agree so far: 10-22 on the cards, -6.5% ROI, and 57.8% of legs hit
+against 67.0% implied. All but three cards came from the model before the
+2026-09-22 refit, so this mostly judges the old one. The current model has 8 legs.
+
+**The archive mixes days.** About 7% of its rows are the *next* day's game, caught
+by an evening pass once a batter's own game had started. `mlb_close.pre_game`
+drops them; do the same in any analysis that takes a "latest" price.
 
 ## Recent vs-hand splits: real signal, far too weak to act on (Sept 2026)
 
