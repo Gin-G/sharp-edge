@@ -790,11 +790,11 @@ suspect is the roster/lineup gap above, not the ranking.
 
 ## Open questions / not yet tried
 
-- **Bullpen quality.** The starter goes 5–6 innings; two of a batter's four
+- **Bullpen quality.** *(Answered Dec 2026: no signal, see below.)* The starter goes 5–6 innings; two of a batter's four
   plate appearances are often against relievers. A team-level bullpen BAA over
   the last 7 days is the obvious next feature, and nothing in the screen looks
   at it.
-- **Lineup slot.** Leadoff gets ~4.6 PA, ninth gets ~3.7. That is a large
+- **Lineup slot.** *(Answered Dec 2026: priced in once posted, see below.)* Leadoff gets ~4.6 PA, ninth gets ~3.7. That is a large
   difference in the probability of *any* hit, and the board ignores it
   entirely. Probable lineups aren't posted at warm-up time for every game, but
   a batter's recent average slot is a decent stand-in. **Promoted to the top of
@@ -922,6 +922,56 @@ Aug/Sept, and this backtest is April-August with only 29-68 held-out rows above
 0.72. It cannot confirm or rule out that projecting at-bats would fix the top
 end; there is simply not enough of a top end in this sample to look at. Testing
 that needs the live pick record to grow, not another backtest on this window.
+
+## Bullpen quality and the posted lineup slot: neither ships (Dec 2026)
+
+Two versions were still untested after September: how *hittable* a bullpen is
+(only its walk rate had been tried), and the slot a batter **actually** hits in
+rather than the one guessed from his last three starts.
+
+**Setup.** The same 30,783 decided rows, split by date and fitted both ways
+round. All 2,429 box scores of 2026 supplied the slots and each team's reliever
+totals up to the day before, shrunk toward the league. Intervals are bootstraps
+over days. "Shipped" is a refit of the live features on each half.
+
+                               test 2nd half         test 1st half
+    added to shipped           AUC delta             AUC delta
+    bullpen BAA                -0.0003               -0.0018
+    bullpen K rate             -0.0001               -0.0008
+    bullpen BAA, last 14 days  -0.0000               -0.0002
+    BAA x innings it covers    +0.0001               +0.0001
+    home / away                -0.0008               -0.0003
+    guessed slot               +0.0020 [-.002,+.005]  +0.0039 [+.001,+.007]
+    ACTUAL slot                +0.0036 [+.000,+.007]  +0.0037 [+.000,+.007]
+
+**Bullpen: nothing.** On its own it scores AUC 0.508.
+
+**Actual slot: a real gain that does not reach the card.** The two legs that get
+bet went 75.0% -> 75.8% in one half and 73.8% -> 72.2% in the other. It is also
+not reliably better than the guess, which matched the real slot 59.5% of the time.
+
+**The price already has it by the time the lineup is out.** 10,588 priced
+starters, 2026-08-10 on, after the training window. Coefficient on projected
+at-bats from the actual slot, fitted alongside FanDuel's price:
+
+    price captured        n       slot beyond price
+    6h+ before          8,121     +0.148 [-0.006, +0.297]
+    2-6h before         7,853     +0.120 [-0.049, +0.270]
+    under 2h            7,227     +0.078 [-0.089, +0.252]
+
+Batters moved up three or more spots are the tempting case: 65% hits, and at
+early prices +2.4% ROI [-7.9, +11.0] on 335. That is not distinguishable from
+zero, and nobody could have known the move at that price. Under two hours out it
+is -0.3% [-9.8, +9.8].
+
+**The top end looks fine now.** Live picks from 2026-08-10 on, rescored with the
+current model: 0.70 and above says 71.6% and hit 73.5% (n=98). The regression in
+`VS_HAND_REGRESSION_PA` was motivated by some of these picks, so this is a check
+rather than a clean test, but there is no overconfidence left here to explain.
+
+**Conclusion.** Don't build a live lineup feed for the model's sake. The one use
+left for it is avoiding men who aren't playing: 68 of 482 live picks since
+2026-08-10 were void.
 
 ## Recent vs-hand splits: real signal, far too weak to act on (Sept 2026)
 

@@ -41,8 +41,7 @@ The NFL side reuses the nfl_projections model already running in NFL-API and
 prices it against FanDuel's board; see EXPERIMENTS_NFL.md. The NBA board has its
 own projections and is unproven against FanDuel's prices until its record fills
 in; see EXPERIMENTS_NBA.md. Game lines are compared between FanDuel and
-DraftKings. Next: check DraftKings sync with a real account, and get MLB lineups
-before first pitch when the season starts.
+DraftKings.
 
 ## Todos
 
@@ -76,10 +75,10 @@ before first pitch when the season starts.
 - [x] Freeze the day's card and settle it as one bet — sweep rate and flat-stake ROI, not leg hit rate
 - [x] Bet-slip link opens the FanDuel app directly (account host, no state subdomain)
 - [x] Google sign-in: each account sees only its own dashboard, calendar, chat and placed bets; the pick boards stay public
-- [ ] Bullpen quality and lineup slot as batter-screen features — lineup slot is now the largest thing the model can't see
+- [x] Bullpen quality and lineup slot as batter-screen features — tested, neither added: bullpens carry no signal and FanDuel prices the slot once lineups post (EXPERIMENTS.md)
 - [x] Extract a Sportsbook provider interface from the FanDuel client (auth, history sync, odds, balance)
 - [x] DraftKings login with a texted code, confirmed on a real account
-- [ ] Confirm DraftKings bet sync on a real account: it now reads the My Bets socket, tested only against a mock
+- [ ] DraftKings bet sync — parked: DraftKings blocks the app's browser at login, and the sync has only been tested against a mock
 - [x] Normalize book-specific market and bet-type codes into the shared MARKET_TYPE_MAP
 - [x] Multi-book account management in Settings (connect, refresh, disconnect per book)
 - [ ] Judge the NBA picks once a few hundred have settled: beat the closing price or retire them (EXPERIMENTS_NBA.md)
@@ -113,6 +112,11 @@ before first pitch when the season starts.
 - [x] Deduplicate bets across books so the same wager placed twice does not double-count P/L
 
 ## The batter model is four features, and the missing one is at-bats
+
+**Closed, December 2026.** The numbers below hold, but at-bats didn't improve the
+card and FanDuel's price has the lineup slot by the time it is posted. See
+EXPERIMENTS.md, "Bullpen quality and the posted lineup slot". What follows is the
+September reasoning.
 
 `pricing._FEATURES` is `vs_hand_avg`, `recent_ab`, `p_l3_h9`, `p_l3_k9`. That is
 the whole model. `recent_ab` is the batter's at-bats over the prior week and is
@@ -155,19 +159,19 @@ Good hitters get pitched around, so the batters the model likes most are the
 ones most likely to lose at-bats to a walk — which is a mechanism for the
 overconfident top end, where 0.775-0.800 predicts 81.1% and delivers 56.2%.
 
-- [ ] **Project at-bats and feed it in.** `AB ≈ PA(lineup slot, team) − walks`,
+- [x] **Project at-bats and feed it in.** (Tested, not added.) `AB ≈ PA(lineup slot, team) − walks`,
       where walks come from the batter's own BB% against the starter's and the
       **bullpen's** walk rates. Starter BB/9 is already fetched alongside
       `p_l3_h9`; bullpen rates are not fetched at all. A starter goes five or
       six innings, so roughly a third of a batter's trips are against relievers
       the model has never looked at.
-- [ ] **Get the lineup pre-game.** `_boxscore_summary` already parses
+- [x] **Get the lineup pre-game.** (Not needed for the model.) `_boxscore_summary` already parses
       `battingOrder` (slot `X00`) but only from finished games, for settlement.
       A `Scheduled` game's boxscore returns no batting order at all — checked
       on 2026-09-14, ten games, zero slots — so the live path needs whatever
       MLB posts a few hours out, with the prior-week modal slot as the fallback
       when it is not up yet. Without a live lineup this feature cannot ship, so
       this is the gating piece rather than the modelling.
-- [ ] Re-check the top end after the above. If the overconfidence above 0.72 is
+- [x] Re-check the top end after the above. (Fine since the September refit: 71.6% predicted, 73.5% hit, n=98.) If the overconfidence above 0.72 is
       the walk effect, projecting at-bats should flatten it — and that is the
       test, not in-sample fit.
