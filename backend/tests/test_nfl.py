@@ -2432,6 +2432,21 @@ async def test_a_played_card_is_not_rewritten_to_produce_a_dead_link(tmp_path):
 AUGUST, IN_SEASON = "2026-08-11T16:36:00", "2026-12-24T04:14:00"
 
 
+def test_a_week_one_board_rebuilt_in_september_is_still_preseason():
+    """2026's was recomputed on September 12th, off 2025's games."""
+    from sharp_edge.nfl.projections import _parse
+
+    def rows(*exp_games):
+        return [{"player_name": f"P{i}", "exp_games": e, "receiving_yards": 40.0,
+                 "computed_at": "2026-09-12T04:10:41"} for i, e in enumerate(exp_games)]
+
+    assert _parse(rows(0.81, 0.77, 0.94), 2026, 1).preseason is True
+    assert _parse(rows(1.0, 1.0, 1.0), 2026, 2).preseason is False
+    # A few stray discounted rows do not make an in-season board an August one.
+    assert _parse(rows(1.0, 1.0, 0.8), 2026, 13).preseason is False
+    assert _parse(rows(None, None), 2026, 5).preseason is False
+
+
 def _projection_api(live, archived=None, status=200):
     """A stand-in NFL-API. Returns the client and the as_of values asked for."""
     import httpx

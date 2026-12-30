@@ -132,7 +132,7 @@
   {#if data?.preseason}
     <div
       class="card border-amber-800/50 bg-amber-950/20 text-xs text-amber-200/90 py-2"
-      title="Week 1 projections are priors computed in August with no in-season usage behind them. The disagreement with the market is shrunk hard as a result, and the model probabilities should be read as a ranking rather than as a price."
+      title="Week 1 projections are priors built from past seasons with no in-season usage behind them. The disagreement with the market is shrunk hard as a result, and the model probabilities should be read as a ranking rather than as a price."
     >
       Preseason projections · shrink {data.prob_fits?.receiving_yards?.shrink ?? '—'} ·
       read the model column as a ranking, not a price

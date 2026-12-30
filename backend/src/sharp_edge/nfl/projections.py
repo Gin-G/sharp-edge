@@ -145,7 +145,8 @@ def _parse(raw: list[dict], season: int, week: int) -> WeekProjections:
 
     return WeekProjections(
         season=season, week=week, rows=rows,
-        preseason=_is_preseason(computed, season), computed_at=computed,
+        preseason=_is_preseason(computed, season) or _season_discounted(raw),
+        computed_at=computed,
     )
 
 
@@ -153,9 +154,9 @@ def _is_preseason(computed_at: Optional[str], season: int) -> bool:
     """Was this projection computed before the season kicked off?
 
     A preseason projection has no in-season usage behind it — it is a prior,
-    and it is on a different scale from the market. September 1st is the cut:
-    every week-1 board is built before it, and any in-season recompute lands
-    after.
+    and it is on a different scale from the market. Before September 1st settles
+    it; after that the date says nothing, because week 1 gets recomputed in
+    September off the same prior seasons. See ``_season_discounted``.
     """
     if not computed_at:
         return True
@@ -166,6 +167,18 @@ def _is_preseason(computed_at: Optional[str], season: int) -> bool:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.date() < date(season, 9, 1)
+
+
+def _season_discounted(raw: list[dict]) -> bool:
+    """Did this board come off NFL-API's preseason path, whatever its date?
+
+    Only that path scales a week by expected games over a season; the in-season
+    one writes 1.0. Week 1 of 2026 was recomputed on September 12th from 2025's
+    football, and the date alone called it in-season. A majority rather than any
+    row: week 13 of 2026 carries 54 stray discounted rows out of 540.
+    """
+    eg = [float(r["exp_games"]) for r in raw if r.get("exp_games") is not None]
+    return bool(eg) and sum(e < 1.0 for e in eg) > len(eg) / 2
 
 
 async def fetch_schedule(

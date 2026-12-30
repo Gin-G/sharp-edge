@@ -156,7 +156,10 @@
   {:else if data}
     {#if data.preseason}
       <div class="card text-sm text-amber-300/90">
-        The projection is still the preseason one, so no alt legs are priced yet. The in-season projection lands Tuesday night.
+        The projection is still the preseason one, so no alt legs are priced yet.
+        {data.week === 1
+          ? 'Parlays start in week 2, once there are games to project from.'
+          : 'The in-season projection lands Tuesday night.'}
       </div>
     {/if}
 

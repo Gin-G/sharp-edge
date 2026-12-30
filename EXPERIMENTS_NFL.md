@@ -397,6 +397,9 @@ live. Dropping them would remove the only evidence that could settle it. So
 pick's `metrics`, and the track record splits on it. After a few weeks the
 question is answered with results.
 
+*(Dec 2026: tested over six week 1s and not worth shipping. See "Offseason role
+change and coaching", at the end.)*
+
 **The real fix is upstream and is not a filter.** The projection needs a view of
 what a player is *going to* do, not only what he has done — offseason role
 change, depth chart, and coaching scheme. Jacksonville is the example again:
@@ -1543,3 +1546,51 @@ against 0.4686. The old form leaned by the same amount, and results leaned that
 way too: the lowest third of lines (192 on average) cleared the median 60.7% of
 the time, n=89, against 44.3% and 48.9% for the other two. That is one half
 season; recheck it before relying on it.
+
+## Offseason role change and coaching: tested on six week 1s, not shipped (2026-12-30)
+
+Finding 8 asked for a projection that knows what a player is *going to* do. Some
+of that already exists upstream: NFL-API's August path runs the share model
+(depth rank blended with a returner's or mover's own share), at a weight of 0.2
+inside each position group and with the group's total held fixed. The question is
+whether leaning on it further helps the yards a prop settles on.
+
+**Set-up.** Weeks 1 and 2 of 2021-26. The board is the production network's
+components (2 seeds, trained on the prior season and any games already played)
+times the depth-rank multiplier. The candidate is predicted share x team volume
+(half last season, half league) x the player's own efficiency, regressed. The
+blend weight is fitted on the other five seasons; intervals resample team-weeks.
+Players who played, projected above a small floor. Change in MAE, negative is
+better:
+
+| week 1 | n | board MAE | blend | seasons won | role changed or new team |
+|---|---|---|---|---|---|
+| RB rushing yds | 398 | 21.59 | -0.86 [-1.65, -0.04] | 4/6 | -0.33 [-1.74, +1.16] |
+| RB receiving yds | 373 | 11.92 | -0.38 [-0.78, +0.02] | 5/6 | -0.76 [-1.38, -0.09] |
+| WR receiving yds | 673 | 23.80 | -0.12 [-0.51, +0.27] | 2/6 | -0.01 [-0.61, +0.63] |
+| TE receiving yds | 313 | 17.23 | -0.56 [-1.27, +0.15] | 5/6 | +0.04 [-1.13, +1.19] |
+| WR / TE / RB receptions | 664 / 282 / 366 | 1.61 / 1.42 / 1.35 | -0.01 / -0.05 / -0.02, all spanning zero | | |
+
+By week 2 every overall interval spans zero. Of the week-1 rows only rushing
+yards clears it, barely, as one of seven looks, in a market the board doesn't
+suggest from, and the gain isn't on the men whose role changed. **Promoted backs are
+still projected low** (-9.5 rushing yards, n=50), but the share version is lower
+still (-11.4), so it is no cure for the case that started this.
+
+**Coaching, by its ceiling.** Rather than guess a new coach's scheme, give the
+board the answer: scale by the team's true carries or targets per game that
+season. For players on teams with a new head coach the change in week-1 MAE was
+rushing +0.20 [-0.54, +1.06], WR -0.19 [-0.78, +0.36], TE +0.03 [-0.74, +0.72].
+If knowing the volume exactly does not show up, a prior on it will not. This does
+not test how a coach splits a backfield. nfl-data-py's own scheme prior also came
+out near neutral on fantasy points (its EXPERIMENTS.md, "Coaching").
+
+**Not matched to production:** no 0.2 share step, game environment or injury
+report in the replayed board, and head coaches only, not play-callers.
+
+**A bug found on the way.** `preseason` was decided by date, and 2026's week 1 was
+recomputed on September 12th, still from 2025's games (`as_of_week` 0). The board
+therefore treated it as in-season: half the disagreement with the market kept
+instead of a quarter, touchdown calibration applied, alt parlays allowed. It
+now also reads the season-long `exp_games` discount, which only the August path
+writes. Recorded week-1 picks are left as they were.

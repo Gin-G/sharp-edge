@@ -106,7 +106,7 @@ DraftKings.
 - [x] Test formation/personnel-level defensive matchup — destroys the signal rather than refining it (~21 plays per cell); team success rate allowed is the stable trait (r 0.618) but moves projections ~1%
 - [x] Blend an opportunity projection into TE receiving — the only market that beat the production model with a bootstrap interval clear of zero
 - [x] Close the weekly stale window: from Monday night to Tuesday night the NFL board uses last week's forecast of the new week instead of August's (EXPERIMENTS_NFL.md)
-- [ ] Feed coaching scheme and offseason role change into the projections — they read last season's usage, so a player inheriting a vacated role keeps his backup rate (half the week-1 board)
+- [x] Feed coaching scheme and offseason role change into the projections — measured over six week 1s and left out: no gain on players whose role changed, and even knowing a new coach's true run/pass volume didn't help (EXPERIMENTS_NFL.md). Found on the way: a week-1 board rebuilt in September now counts as preseason
 - [x] Fix the tight-end projection bias (+22.5 yds in week 1) — there isn't one: -1.0 yds over 500 tight-end games, week 1 was ten players (EXPERIMENTS_NFL.md)
 - [x] Take the matchup, success-rate and usage adjustments off the NFL board: none beat the plain projection over 2026 weeks 1-16, and RB receptions got worse (EXPERIMENTS_NFL.md)
 - [x] Archive NFL closing lines the way data/odds/ does for MLB, so the shrink factors can be fit instead of guessed
