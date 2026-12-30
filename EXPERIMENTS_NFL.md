@@ -1520,3 +1520,12 @@ starter and one-leg-per-player rules:
 
 They land near the price, not near what we said. Nothing here separates the two
 forms, and nothing shows the gap is worth paying for.
+
+**The lean toward low-line quarterbacks was checked and stays.** The formula pulls
+an estimate toward ~225, and the board feeds it one already on the market's
+scale, so at the market's own median it reads over for low lines and under for
+high ones. That looks like an artefact. Removing it scored worse: log loss 0.4781
+against 0.4686. The old form leaned by the same amount, and results leaned that
+way too: the lowest third of lines (192 on average) cleared the median 60.7% of
+the time, n=89, against 44.3% and 48.9% for the other two. That is one half
+season; recheck it before relying on it.
