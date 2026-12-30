@@ -86,8 +86,6 @@ DraftKings.
 - [x] Show other books' prices beside the NBA and NFL picks, with any arbitrage in the same games: the owner presses a button and only the games and props we picked are paid for
 - [x] MLB before the season: price the day's card the same way (about 3 credits a check), so page loads stop spending odds credits
 - [ ] Opening day 2027: run one MLB price check and confirm the books' one-hit prices come through; there were no games to test on
-- [ ] BetMGM integration
-- [ ] Caesars and ESPN Bet integrations
 - [x] Line shopping: pull the same market across connected books and surface the best price
 - [x] Attach live odds to each screen pick so the track record reports ROI, not just hit rate
 - [x] Arbitrage and middling detection across books
