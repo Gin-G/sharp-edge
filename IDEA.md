@@ -82,7 +82,8 @@ DraftKings.
 - [x] Normalize book-specific market and bet-type codes into the shared MARKET_TYPE_MAP
 - [x] Multi-book account management in Settings (connect, refresh, disconnect per book)
 - [ ] Judge the NBA picks once a few hundred have settled: beat the closing price or retire them (EXPERIMENTS_NBA.md)
-- [ ] Add an ODDS_API_KEY in production so player props compare across books too; game lines already do without one
+- [x] Add an ODDS_API_KEY in production — live and tested on the free plan (500 credits a month)
+- [ ] Show other books' prices beside the NBA and NFL picks, fetching only the games and props we suggest so the free credits last; swap Caesars (nothing on the free plan) for ESPN Bet, and do the same for MLB before the season
 - [ ] BetMGM integration
 - [ ] Caesars and ESPN Bet integrations
 - [x] Line shopping: pull the same market across connected books and surface the best price
