@@ -107,7 +107,8 @@ DraftKings.
 - [x] Blend an opportunity projection into TE receiving — the only market that beat the production model with a bootstrap interval clear of zero
 - [ ] Close the weekly stale window: the upcoming week's projections are the August season board until that Wednesday's run overwrites them
 - [ ] Feed coaching scheme and offseason role change into the projections — they read last season's usage, so a player inheriting a vacated role keeps his backup rate (half the week-1 board)
-- [ ] Fix the tight-end projection bias (+22.5 yds in week 1) — the matchup factor multiplies an already-inflated number rather than correcting it
+- [x] Fix the tight-end projection bias (+22.5 yds in week 1) — there isn't one: -1.0 yds over 500 tight-end games, week 1 was ten players (EXPERIMENTS_NFL.md)
+- [ ] Take the matchup, success-rate and usage adjustments off the NFL board, or re-prove them: none beat the plain projection over 2026 weeks 1-16, and RB receptions got worse (EXPERIMENTS_NFL.md)
 - [x] Archive NFL closing lines the way data/odds/ does for MLB, so the shrink factors can be fit instead of guessed
 - [ ] Refit the passing-yards model — it runs 4-5pts overconfident and is off the card until it doesn't
 - [x] Deduplicate bets across books so the same wager placed twice does not double-count P/L

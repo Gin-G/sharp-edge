@@ -482,6 +482,9 @@ already legible and it is not uniform.
 | receptions | RB | 8 | 0.9 | -0.6 | 0.848 |
 | passing yards | QB | 6 | 90.2 | +52.5 | 0.380 |
 
+*(Superseded Dec 2026: over 500 tight-end games the bias is -1.0. See "The
+tight-end bias was ten players" at the end.)*
+
 Running backs and wide receivers are in decent shape. **Tight end receiving is
 the worst position on the board** and it is not close: +22.5 yards of bias
 against a 0.300 correlation.
@@ -1384,3 +1387,35 @@ QB/RB rushing and low-volume pass catchers (Sinnott, Sample, Van Jefferson) --
 the "obscure players" the owner dislikes, which the role floor would drop on a
 real board. A one-game night cannot reach 1000x under these rules. Main-line
 props are candidates from 2026-11-24 (`board.main_rungs`, projection builds only).
+
+## The tight-end bias was ten players (Dec 2026)
+
+Week 1's +22.5 yards came from n=10. Scored over weeks 1-16 of 2026, every
+projection NFL-API still holds, availability discount undone, for players who
+have a row in nflverse's weekly stats and were projected for 15+ yards:
+
+| receiving yards | n | projected | actual | bias (s.e.) | median miss | MAE | corr |
+|---|---|---|---|---|---|---|---|
+| TE | 500 | 35.1 | 36.2 | **-1.0** (1.2) | +2.6 | 20.1 | 0.36 |
+| RB | 289 | 23.1 | 23.5 | -0.4 (1.4) | +4.7 | 17.1 | 0.21 |
+| WR | 1,217 | 40.4 | 48.1 | **-7.8** (1.0) | -1.3 | 26.8 | 0.45 |
+
+Nothing to fix for tight ends. Wide receivers are the ones projected low, mostly
+through big games: the typical miss is close to zero. The board rescales every
+market onto FanDuel's lines, so that average doesn't reach the picks directly.
+
+**The adjustments on top of the projection earned nothing this season.** Rebuilt
+with the shipped code, usage as of each week. Change in MAE against the plain
+projection, positive is worse, bootstrapped over players:
+
+| | n | change in MAE | weeks better |
+|---|---|---|---|
+| TE yards, usage blend | 500 | +0.13 [-0.22, +0.49] | 8/16 |
+| TE yards, blend + matchup + success rate (live) | 500 | +0.35 [-0.34, +1.06] | 6/16 |
+| RB receiving yards, matchup (live, 10+ yards) | 502 | +0.06 [-0.22, +0.30] | 6/16 |
+| RB receptions, matchup (live, 1.5+) | 485 | **+0.05 [+0.01, +0.09]** | 4/16 |
+
+The matchup factors were validated on week 1 with the prior season's defence, and
+the board goes on using last season's defence all year. RB receptions is worse by
+more than noise. The others can't be told from zero, in a season none of them was
+fitted on, so they add complexity without a measured return.
