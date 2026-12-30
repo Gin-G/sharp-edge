@@ -1506,7 +1506,7 @@ our projection by 68.1. A second forecast built from form, opponent, Vegas team
 total and wind did no better: -0.04 [-0.41, +0.40]. A weight as large as 0.25
 can't be ruled out, so look again with a full 2027 of ladders.
 
-**Still open: passing rungs in the parlays.** `altparlay.PROJ_MARKETS` lets a
+**Passing rungs in the parlays (bar raised, see below).** `altparlay.PROJ_MARKETS` lets a
 passing rung into the double-up and lotto when our chance is 5+ points over fair.
 Every archived rung that met the chance, gap and price rules, before the
 starter and one-leg-per-player rules:
@@ -1520,6 +1520,20 @@ starter and one-leg-per-player rules:
 
 They land near the price, not near what we said. Nothing here separates the two
 forms, and nothing shows the gap is worth paying for.
+
+**The bar for passing legs is now 10 points, not 5** (`PASSING_MIN_GAP`; owner's
+call to keep the legs and be stricter). Same archive, new form:
+
+| gap | lotto rungs (games) | landed / fair | ROI | double-up rungs (games) | landed / fair | ROI |
+|---|---|---|---|---|---|---|
+| 5+ | 84 (49) | 53.6 / 57.6 | -11% | 50 (36) | 64.0 / 69.5 | -12% |
+| 8+ | 42 (26) | 45.2 / 55.0 | -21% | 18 (13) | 77.8 / 66.4 | +12% |
+| **10+** | 24 (15) | 58.3 / 53.3 | +3% [-39, +42] | 9 (8) | 88.9 / 63.8 | +33% [-5, +55] |
+| 12+ | 12 (8) | 75.0 / 51.6 | +38% | 4 (4) | 100 / 60.7 | +55% |
+
+The bar was chosen on the games it is scored on, the lotto gets worse before it
+gets better, and the two columns share games, so this is a cautious setting and
+not evidence of an edge. It lets through about a quarter as many rungs.
 
 **The lean toward low-line quarterbacks was checked and stays.** The formula pulls
 an estimate toward ~225, and the board feeds it one already on the market's

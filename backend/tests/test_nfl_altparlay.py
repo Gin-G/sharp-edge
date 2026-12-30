@@ -651,6 +651,15 @@ def test_a_passing_leg_needs_the_starter_not_a_receivers_role():
     assert altparlay.lotto_proj_legs([{**qb, "depth_rank": 2}]) == []
 
 
+def test_a_passing_leg_needs_twice_the_gap():
+    thin = dict(model_p=0.75, fair=0.67)          # 8 points: enough for a receiver
+    qb = dict(market="passing_yards", snap_min=None, hits5=0, depth_rank=1)
+    for legs in (altparlay.double_up_proj_legs, altparlay.lotto_proj_legs):
+        assert len(legs([_proj(**thin)])) == 1
+        assert legs([_proj(**qb, **thin)]) == []
+        assert len(legs([_proj(**qb, model_p=0.75, fair=0.64)])) == 1
+
+
 def test_a_projection_td_leg_needs_our_td_model_over_the_book():
     td = {"player": "A Back", "key": "a back", "team": "AAA", "odds": 120,
           "implied_p": 0.4545, "p_cal": 0.52, "avail": "ACTIVE", "fd_event_id": "g1",

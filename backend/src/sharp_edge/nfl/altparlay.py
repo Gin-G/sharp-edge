@@ -272,6 +272,11 @@ def lotto_legs(rungs: Iterable[dict]) -> list[dict]:
 # record says whether our projections earn the gap.
 PROJ_KEEP = 0.5
 PROJ_MIN_GAP = 0.05           # our chance over the book's fair, at least
+# Passing has to clear twice the gap (the owner's call, 2026-12-30: keep the
+# legs, be stricter). At 5 points they landed no better than the price; 10 is the
+# first bar where both builds' legs held up, on only ~10 quarterback games each.
+# See EXPERIMENTS_NFL.md, "Refitting passing yards".
+PASSING_MIN_GAP = 0.10
 PROJ_MARKETS = ROLE_MARKETS + ("passing_yards",)
 DOUBLE_UP_PROJ_MIN_P = 0.70   # a double-up leg we have clearing comfortably
 LOTTO_PROJ_MIN_P = 0.55       # a lotto leg: every one doable, none a stretch
@@ -287,10 +292,10 @@ def _blend(ours: float, fair: float) -> float:
 
 
 def _priced_projection(r: dict, ours: Optional[float], fair: Optional[float],
-                       min_p: float) -> Optional[dict]:
+                       min_p: float, min_gap: float = PROJ_MIN_GAP) -> Optional[dict]:
     if ours is None or fair is None or not (0 < ours < 1) or not (0 < fair < 1):
         return None
-    if ours < min_p or ours - fair < PROJ_MIN_GAP:
+    if ours < min_p or ours - fair < min_gap:
         return None
     return {**r, "p_model": round(ours, 4), "p_proj": round(ours, 4), "fair": round(fair, 4),
             "p_cal": round(_blend(ours, fair), 4), "priced": "projection"}
@@ -300,7 +305,7 @@ def projection_legs(rungs: Iterable[dict], min_p: float, min_hits: int) -> list[
     """Rungs our projections have him clearing, by a margin the book does not.
 
     Receiving and rushing rungs need the role floor and ``min_hits`` of his
-    last five over the rung; a passing rung needs the team's starter.
+    last five over the rung; a passing rung needs the team's starter and ``PASSING_MIN_GAP``.
     """
     out = []
     for r in rungs:
@@ -312,7 +317,8 @@ def projection_legs(rungs: Iterable[dict], min_p: float, min_hits: int) -> list[
                 continue
         elif not role_ok(r) or (r.get("hits5") or 0) < min_hits:
             continue
-        leg = _priced_projection(r, r.get("model_p"), r.get("fair"), min_p)
+        leg = _priced_projection(r, r.get("model_p"), r.get("fair"), min_p,
+                                 PASSING_MIN_GAP if m == "passing_yards" else PROJ_MIN_GAP)
         if leg is not None:
             out.append(leg)
     return out

@@ -111,7 +111,7 @@ DraftKings.
 - [x] Take the matchup, success-rate and usage adjustments off the NFL board: none beat the plain projection over 2026 weeks 1-16, and RB receptions got worse (EXPERIMENTS_NFL.md)
 - [x] Archive NFL closing lines the way data/odds/ does for MLB, so the shrink factors can be fit instead of guessed
 - [x] Refit the passing-yards model — no longer overconfident, but it adds nothing to FanDuel's price, so it stays off the card (EXPERIMENTS_NFL.md)
-- [ ] Decide whether passing-yards rungs stay in the double-up and lotto: they land near FanDuel's price, not near our number (EXPERIMENTS_NFL.md)
+- [x] Decide whether passing-yards rungs stay in the double-up and lotto: they stay, but need a 10-point gap over FanDuel's chance instead of 5 (EXPERIMENTS_NFL.md)
 - [x] Deduplicate bets across books so the same wager placed twice does not double-count P/L
 
 ## The batter model is four features, and the missing one is at-bats
