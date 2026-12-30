@@ -463,18 +463,16 @@ def recent_values(season: int, week: int, force: bool = False) -> dict:
         except Exception as e:
             logger.warning("[nfl-alt] weekly stats %s unavailable: %s", s, e)
             continue
-        df = df[df.season_type == "REG"]
-        if s == season:
-            df = df[df.week < week]
+        # This season's playoff games count as games; last season's never did.
+        df = df[df.week < week] if s == season else df[df.season_type == "REG"]
         df = df.assign(key=df.player_display_name.map(norm_name), season=s)
         team_carries = df.groupby(["team", "week"]).carries.transform("sum")
         df["carry_share"] = df.carries.fillna(0) / team_carries.clip(lower=1)
         st = df[["key", "season", "week", "team"] + stats_cols]
         try:
             sn = pd.read_parquet(NFLVERSE_SNAPS.format(season=s))
-            sn = sn[(sn.game_type == "REG") & (sn.offense_snaps.fillna(0) > 0)]
-            if s == season:
-                sn = sn[sn.week < week]
+            sn = sn[sn.offense_snaps.fillna(0) > 0]
+            sn = sn[sn.week < week] if s == season else sn[sn.game_type == "REG"]
             sn = sn.assign(key=sn.player.map(norm_name), season=s)[
                 ["key", "season", "week", "team", "offense_pct"]]
         except Exception as e:

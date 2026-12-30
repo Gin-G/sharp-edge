@@ -51,6 +51,10 @@ COMPONENTS = ("passing_yards", "rushing_yards", "receiving_yards", "receptions",
 # on either way.
 _MIN_EXP_GAMES = 0.2
 
+#: nflverse numbers the playoffs on from the regular season's 18 weeks.
+LAST_REGULAR_WEEK = 18
+SUPER_BOWL_WEEK = 22
+
 def base_url() -> str:
     return (getattr(settings, "nfl_api_base", None) or DEFAULT_BASE).rstrip("/")
 
@@ -94,6 +98,10 @@ async def fetch_projections(
 
     try:
         data = await get()
+        if data.get("status") == "no_data" and week > LAST_REGULAR_WEEK:
+            # A playoff week has no August row to stand in: until Tuesday night's
+            # run there is nothing. The games are still worth showing.
+            return WeekProjections(season, week, rows=[], preseason=False)
         if data.get("status") != "success":
             raise RuntimeError(
                 data.get("message") or f"projections unavailable: {data.get('status')}")
@@ -207,6 +215,8 @@ class Week:
     season: int
     week: int
     games: list[dict]
+    #: The Super Bowl has been played and next season's schedule is not out.
+    over: bool = False
 
     @property
     def gamedays(self) -> list[str]:
@@ -249,13 +259,19 @@ async def current_week(
     # January, so anything before March belongs to the previous season.
     season = today.year if today.month >= 3 else today.year - 1
     games = [g for g in await fetch_schedule(season, client=client)
-             if g.get("game_type") == "REG" and g.get("week") is not None]
+             if g.get("week") is not None]
+    if not games and today.month < 9:
+        # March to May: the new schedule is not out, so last season is the latest.
+        season -= 1
+        games = [g for g in await fetch_schedule(season, client=client)
+                 if g.get("week") is not None]
     if not games:
         raise RuntimeError(f"no schedule for season {season}")
 
     upcoming = [g for g in games if g.get("gameday") and g["gameday"] >= today.isoformat()]
-    # Season over — sit on the last week rather than rolling into a season that
-    # has no lines yet.
+    # Nothing left to play: sit on the last week. After the Super Bowl that is the
+    # end; after any other week it is the day or so before the next round posts.
     week = min(g["week"] for g in upcoming) if upcoming else max(g["week"] for g in games)
     return Week(season=season, week=week,
-                games=[g for g in games if g["week"] == week])
+                games=[g for g in games if g["week"] == week],
+                over=not upcoming and week >= SUPER_BOWL_WEEK)

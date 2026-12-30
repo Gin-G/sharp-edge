@@ -502,7 +502,7 @@ def _load_actuals(season: int, week: int):
                 f"nflverse has not published {season} weekly stats yet"
             ) from e
         raise
-    df = df[(df.week == week) & (df.season_type == "REG")]
+    df = df[df.week == week]        # playoffs are weeks 19-22, so no clash
     out = {}
     for _, r in df.iterrows():
         out[norm_name(r.get("player_display_name"))] = r
@@ -518,7 +518,7 @@ def _load_actuals(season: int, week: int):
     # played; such a player settles on an empty row, every stat zero.
     try:
         snaps = pd.read_parquet(NFLVERSE_SNAPS.format(season=season))
-        snaps = snaps[(snaps.week == week) & (snaps.game_type == "REG")]
+        snaps = snaps[snaps.week == week]
         on = snaps[(snaps.offense_snaps.fillna(0) > 0) | (snaps.st_snaps.fillna(0) > 0)]
         for name, team in zip(on.player, on.team):
             key = norm_name(name)

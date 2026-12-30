@@ -174,6 +174,20 @@ def calibrate_to_market(
     return slope, my - slope * mx
 
 
+#: The two corrections for a playoff board, which has too few games to measure
+#: its own. ``(slope, intercept)`` from the 342 receiving lines of 2026 weeks
+#: 16-17, offsets from week 17's full board. Cut to one game, a board's own fit
+#: got a third of its receptions flags wrong; these got an eighth, and still
+#: matched it at six games (EXPERIMENTS_NFL.md, "Playoffs").
+PLAYOFF_FITS = {
+    "receiving_yards": (0.909, 2.88), "receptions": (0.891, 0.04),
+    "rushing_yards": (0.884, 3.33), "passing_yards": (1.293, -92.22),
+}
+PLAYOFF_OFFSETS = {
+    "receiving_yards": 0.72, "receptions": 0.74, "rushing_yards": 0.39, "passing_yards": 0.0,
+}
+
+
 def market_residual(line: float, projection: float,
                     fit: Optional[tuple[float, float]]) -> float:
     """The projection's disagreement with the market, in the stat's own units.

@@ -4,7 +4,9 @@
   import {
     NFL_CACHE_KEY, load as loadScreen, initialState,
     fmtOdds, fmtPct, fmtSigned, fmtEv, fmtKickoff, shortEvent,
+    nflWeek,
   } from '$lib/nflScreen';
+  import NflNotice from '$lib/components/NflNotice.svelte';
   import type { NflScreen } from '$lib/types';
 
   let s = initialState(peek<NflScreen>(NFL_CACHE_KEY));
@@ -88,7 +90,7 @@
 <div class="space-y-6">
   <div class="flex items-center justify-between flex-wrap gap-3">
     <p class="text-sm text-slate-400">
-      {#if data}Week {data.week}, {data.season} —{/if}
+      {#if data}{nflWeek(data.week)}, {data.season} —{/if}
       anytime touchdown scorer: model probability against the quoted price
     </p>
     <button
@@ -112,7 +114,10 @@
         Loading board…
       {/if}
     </div>
+  {:else if data?.season_over}
+    <NflNotice {data} />
   {:else if data}
+    <NflNotice {data} />
     <div class="card p-4 flex items-center gap-4 flex-wrap text-sm">
       <label class="flex items-center gap-2 text-slate-300">
         <input type="checkbox" bind:checked={hideThin} class="accent-indigo-500" />

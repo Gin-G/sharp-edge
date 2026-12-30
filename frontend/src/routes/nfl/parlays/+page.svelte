@@ -13,7 +13,9 @@
   import {
     NFL_CACHE_KEY, load as loadScreen, initialState,
     fmtOdds, fmtPct, fmtSigned, fmtKickoff, MARKET_LABEL, shortEvent,
+    nflWeek,
   } from '$lib/nflScreen';
+  import NflNotice from '$lib/components/NflNotice.svelte';
   import type { NflScreen, NflAltKind, NflAltParlay, NflAltRung, NflRecommendations, NflLedgerBucket, NflPlacedBet } from '$lib/types';
 
   let s = initialState(peek<NflScreen>(NFL_CACHE_KEY));
@@ -135,7 +137,7 @@
 <div class="space-y-6">
   <div class="flex items-center justify-between flex-wrap gap-3">
     <p class="text-sm text-slate-400">
-      {#if data}Week {data.week}, {data.season} —{/if}
+      {#if data}{nflWeek(data.week)}, {data.season} —{/if}
       parlays from alt lines the player has been clearing
     </p>
     <button
@@ -154,6 +156,7 @@
       {warming ? `Building this week's NFL board${warmingElapsed != null ? ` (${Math.round(warmingElapsed)}s elapsed)` : ''}…` : 'Loading board…'}
     </div>
   {:else if data}
+    <NflNotice {data} />
     {#if data.preseason}
       <div class="card text-sm text-amber-300/90">
         The projection is still the preseason one, so no alt legs are priced yet.
@@ -165,7 +168,7 @@
 
     {#if data.forecast_as_of != null}
       <div class="card text-xs text-slate-400 py-2">
-        Using last week's forecast for week {data.week}. This week's update lands Tuesday night.
+        Using last week's forecast for {nflWeek(data.week)}. This week's update lands Tuesday night.
       </div>
     {/if}
 

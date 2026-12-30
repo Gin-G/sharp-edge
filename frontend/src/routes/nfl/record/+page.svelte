@@ -9,7 +9,7 @@
   import { onMount } from 'svelte';
   import { session, signIn } from '$lib/session';
   import { getNflRecommendations, getNflPlaced, getNflPaper } from '$lib/api';
-  import { fmtOdds, fmtPct, fmtSigned, fmtKickoff } from '$lib/nflScreen';
+  import { fmtOdds, fmtPct, fmtSigned, fmtKickoff, nflWeek } from '$lib/nflScreen';
   import type { NflRecommendations, NflLedgerBucket, NflRecType, NflPlacedRecord, NflPaperRecord, NflPaperLeg } from '$lib/types';
 
   let data: NflRecommendations | null = null;
@@ -284,7 +284,7 @@
             <tbody>
               {#each weeks as w}
                 <tr class="border-t border-border/40">
-                  <td class="px-5 py-2 text-slate-300">Week {w.week}
+                  <td class="px-5 py-2 text-slate-300">{nflWeek(w.week)}
                     {#if w.pending}<span class="text-xs text-slate-500"> · {w.pending} pending</span>{/if}</td>
                   <td class="px-2 py-2 text-right text-slate-200">{rec(w)}</td>
                   <td class="px-2 py-2 text-right {tone(w.units)}">{units(w.units)}</td>

@@ -86,6 +86,7 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 - Keep `DRAFTKINGS_HEADLESS=false`; Akamai blocks headless Chromium. Don't switch the Dockerfile CMD to `xvfb-run` (hangs as PID 1).
 - Backend needs ~4Gi for a cold Statcast scrape; the pybaseball cache PVC avoids repeating it.
 - NFL projections regress to the mean and lines don't, so raw "projection minus line" gaps are mostly artefact; see EXPERIMENTS_NFL.md before touching the NFL screen.
+- nflverse numbers the playoffs as weeks 19 to 22. A playoff board is too small to fit its own market correction and uses `model.PLAYOFF_FITS`, measured on 2026; remeasure before the 2027 playoffs.
 - NBA.com's stats API timed out or refused every request from the dev machine; NBA data is ESPN's public API. FanDuel's NBA page also lists simulated games, which `nba/odds.py` drops by exact club name.
 - NBA picks are unproven against prices; read EXPERIMENTS_NBA.md before changing the pick rule.
 - The Odds API key is on the free plan: 500 credits a month, one per market per game for up to ten books. `oddsapi/picks.py` prices only the games we have picks in (for MLB, the day's card), and only when the owner asks. Never put a paid fetch behind a page load or a cronjob without doing that sum.

@@ -461,11 +461,15 @@ def _compute_usage(season: int, week: int) -> dict:
                              columns=["season", "week", "season_type", "team",
                                       "position", "player_id",
                                       "player_display_name", *USAGE_COMPONENTS])
-        return df[df.season_type == "REG"]
+        return df
 
     cur = load(season)
-    cur = cur[cur.week < week]
-    use = cur if cur.week.nunique() >= MIN_USAGE_WEEKS else load(season - 1)
+    cur = cur[cur.week < week]      # playoff weeks are 19-22, so they count too
+    if cur.week.nunique() >= MIN_USAGE_WEEKS:
+        use = cur
+    else:
+        use = load(season - 1)
+        use = use[use.season_type == "REG"]
     if use.empty:
         return {}
 

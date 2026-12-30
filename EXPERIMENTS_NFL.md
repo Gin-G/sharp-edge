@@ -1594,3 +1594,48 @@ therefore treated it as in-season: half the disagreement with the market kept
 instead of a quarter, touchdown calibration applied, alt parlays allowed. It
 now also reads the season-long `exp_games` discount, which only the August path
 writes. Recorded week-1 picks are left as they were.
+
+## Playoffs (2026-12-30)
+
+Before this the board stopped at week 18. Three questions had to be answered
+before letting it pick in weeks 19-22.
+
+**Are playoff stats as predictable?** Yes. Average miss of a player's own last
+five games, 2019-2025, players with a real role (95% intervals resample games):
+
+| Stat | Regular season | Playoffs |
+|---|---|---|
+| Receiving yards | 25.5 (n=16,006) | 26.6 [25.2, 28.1] (n=834) |
+| Receptions | 1.79 (n=16,830) | 1.77 [1.68, 1.86] (n=865) |
+| Rushing yards | 25.7 (n=6,960) | 24.4 [22.5, 26.5] (n=390) |
+| Passing yards | 69.7 (n=3,528) | 66.5 [59.1, 74.8] (n=180) |
+
+Rushing came in 8.9 yards under recent form in the playoffs against 3.3 in the
+regular season. Rushing is not picked, so nothing was changed for it. The full
+model, trained on seasons before 2025 and scored on the 2025 playoffs, was in line
+(receptions 1.75 against 1.67), but 13 games cannot separate the two.
+
+**Does the game model hold?** Yes. 89 playoff games, 2019-2025: margin missed by
+10.2 against 10.3 in regular-season weeks 6-18, total by 10.9 against 10.8. The
+market was better at both, as always. The Super Bowl gets no home edge.
+
+**Can a board of one to six games correct itself?** No. The weekly fit needs 12
+lines and below that the code used the raw gap. Weeks 16-17 of 2026 cut down to
+playoff size, share of flagged receptions the full board also flagged:
+
+| Games | Raw gap | Own fit | Earlier weeks' fit |
+|---|---|---|---|
+| 1 | 62% | 67% | 88% |
+| 2 | 66% | 91% | 87% |
+| 4 | 61% | 92% | 91% |
+| 6 | 62% | 94% | 89% |
+
+So playoff weeks use `model.PLAYOFF_FITS` and `PLAYOFF_OFFSETS`, measured on weeks
+16-17 of 2026. Remeasure them before the 2027 playoffs. The slice is two weeks of
+one season, and "earlier" was tested one way only, week 16 onto week 17.
+
+None of this says the picks win: the record stood at 370-357, -6.3% ROI.
+
+**Left alone:** the same thin board happens every ordinary Monday, when one game
+is left. Uncommitted picks for that game are re-read off the raw gap.
+

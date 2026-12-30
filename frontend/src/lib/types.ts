@@ -659,6 +659,10 @@ export interface NflScreen {
   /** Set from Monday night to Tuesday night, while last week's forecast stands
    *  in for this week's own projections: the weeks of football behind it. */
   forecast_as_of?: number | null;
+  /** The Super Bowl has been played and next season's schedule is not out. */
+  season_over?: boolean;
+  /** A playoff week whose projections have not been run yet. */
+  awaiting_projections?: boolean;
   props: NflProp[];
   signals: NflProp[];
   /** Rows that cleared the threshold but are backed only by a prior. A long

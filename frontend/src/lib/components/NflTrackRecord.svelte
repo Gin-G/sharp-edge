@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nflWeek } from '$lib/nflScreen';
   /** How the NFL suggestions have actually done.
    *
    *  Hit rate and ROI side by side everywhere, never hit rate alone — that
@@ -105,7 +106,7 @@
         { title: 'By edge', rows: (data.by_edge ?? []).map((r) => ({
             label: r.edge === 'over cap' ? 'Over the cap (now refused)' : 'Under the cap', ...r })) },
         { title: 'By side', rows: data.by_side.map((r) => ({ label: r.side, ...r })) },
-        { title: 'By week', rows: data.by_week.map((r) => ({ label: `Week ${r.week}`, ...r })) },
+        { title: 'By week', rows: data.by_week.map((r) => ({ label: nflWeek(r.week), ...r })) },
         // The season's open question — see screen.flag_role_conflicts.
         { title: 'By role conflict', rows: (data.by_role_conflict ?? []).map((r) => ({
             label: r.role_conflict ? 'We disagree on role' : 'Agrees with the market', ...r })) },
@@ -288,7 +289,7 @@
             <div class="rounded-lg border border-border overflow-hidden">
               <div class="flex items-baseline justify-between gap-3 px-4 py-2.5 bg-surface-600/30">
                 <div class="flex items-baseline gap-2.5 flex-wrap">
-                  <span class="text-sm font-semibold text-slate-200">Week {c.week}</span>
+                  <span class="text-sm font-semibold text-slate-200">{nflWeek(c.week)}</span>
                   <span class="text-xs text-slate-500">
                     {c.leg_count} legs · {odds(c.american)}
                   </span>

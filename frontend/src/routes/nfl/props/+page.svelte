@@ -5,7 +5,9 @@
     NFL_CACHE_KEY, load as loadScreen, initialState,
     fmtOdds, fmtPct, fmtSigned, fmtEv, evClass, MARKET_LABEL, fmtKickoff,
     fmtLock, shortEvent, MARKET_GROUP, GROUP_ORDER, GROUP_BLURB,
+    nflWeek,
   } from '$lib/nflScreen';
+  import NflNotice from '$lib/components/NflNotice.svelte';
   import type { NflScreen, NflProp } from '$lib/types';
   import NflCard from '$lib/components/NflCard.svelte';
   import PickPrices from '$lib/components/PickPrices.svelte';
@@ -107,7 +109,7 @@
   <div class="flex items-center justify-between flex-wrap gap-3">
     <p class="text-sm text-slate-400">
       {#if data}
-        Week {data.week}, {data.season} — projection against the posted line
+        {nflWeek(data.week)}, {data.season} — projection against the posted line
         {#if data.odds?.age_seconds != null}
           <span class="text-slate-500">
             · FanDuel {data.odds.age_seconds > 60
@@ -142,7 +144,7 @@
 
   {#if data?.forecast_as_of != null}
     <div class="card text-xs text-slate-400 py-2">
-      Using last week's forecast for week {data.week}. This week's update lands Tuesday night.
+      Using last week's forecast for {nflWeek(data.week)}. This week's update lands Tuesday night.
     </div>
   {/if}
 
@@ -156,7 +158,10 @@
         Loading board…
       {/if}
     </div>
+  {:else if data?.season_over}
+    <NflNotice {data} />
   {:else if data}
+    <NflNotice {data} />
     <!-- The card first: it is the only thing on this page that is a bet. The
          track record says how these have been doing, and the board below is
          where they came from — both are context for it. -->

@@ -11,6 +11,15 @@ import type { NflScreen } from '$lib/types';
 
 export const NFL_CACHE_KEY = 'nfl:screen';
 
+const ROUNDS: Record<number, string> = {
+  19: 'Wild Card', 20: 'Divisional Round', 21: 'Conference Championships', 22: 'Super Bowl',
+};
+
+/** "Week 7", or the playoff round: the data numbers those 19 to 22. */
+export function nflWeek(week: number): string {
+  return ROUNDS[week] ?? `Week ${week}`;
+}
+
 export interface LoadState {
   data: NflScreen | null;
   loading: boolean;

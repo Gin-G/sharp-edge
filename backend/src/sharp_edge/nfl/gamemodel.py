@@ -182,8 +182,9 @@ def build(completed: list[dict], upcoming: list[dict],
         h, a = g.get("home_team"), g.get("away_team")
         if h not in off or a not in off:
             continue
-        exp_h = league + off[h] + dfn.get(a, 0.0) + HOME_FIELD / 2
-        exp_a = league + off[a] + dfn.get(h, 0.0) - HOME_FIELD / 2
+        field = 0.0 if g.get("neutral") else HOME_FIELD
+        exp_h = league + off[h] + dfn.get(a, 0.0) + field / 2
+        exp_a = league + off[a] + dfn.get(h, 0.0) - field / 2
         flat = 2 * league
         total = flat + TOTAL_SHRINK * ((exp_h + exp_a) - flat)
         margin = exp_h - exp_a
@@ -220,7 +221,7 @@ _TTL_SECONDS = 6 * 3600
 
 
 def _schedule(force: bool = False) -> list[dict]:
-    """Every completed and scheduled regular-season game nflverse carries."""
+    """Every completed and scheduled game nflverse carries, playoffs included."""
     now = time.time()
     if (not force and _cache["rows"]
             and now - _cache["fetched_at"] < _TTL_SECONDS):
@@ -228,8 +229,7 @@ def _schedule(force: bool = False) -> list[dict]:
     import pandas as pd
 
     df = pd.read_csv(NFLVERSE_GAMES, low_memory=False)
-    df = df[df["game_type"] == "REG"]
-    keep = ["season", "week", "gameday", "home_team", "away_team",
+    keep = ["game_type", "location", "season", "week", "gameday", "home_team", "away_team",
             "home_score", "away_score", "spread_line", "total_line"]
     df = df[[c for c in keep if c in df.columns]]
     # astype(object) first, or this does nothing useful: `where` on a float
@@ -262,7 +262,9 @@ def for_week(season: int, week: int, force: bool = False) -> list[dict]:
 
     cur = played([r for r in sched
                   if r.get("season") == season and (r.get("week") or 0) < week])
-    prior = played([r for r in sched if r.get("season") == season - 1])
+    # Last season's regular season only, which is what PRIOR_CARRYOVER was fitted on.
+    prior = played([r for r in sched if r.get("season") == season - 1
+                    and r.get("game_type") == "REG"])
     fixtures = [r for r in sched
                 if r.get("season") == season and r.get("week") == week]
     if not fixtures:
@@ -270,7 +272,9 @@ def for_week(season: int, week: int, force: bool = False) -> list[dict]:
 
     out = build(cur, [{"home_team": f["home_team"], "away_team": f["away_team"],
                        "event": f"{f['away_team']} @ {f['home_team']}",
-                       "kickoff": f.get("gameday")} for f in fixtures],
+                       "kickoff": f.get("gameday"),
+                       "neutral": (f.get("game_type") == "SB"
+                                   and f.get("location") == "Neutral")} for f in fixtures],
                 prior_completed=prior)
     # Carry the closing lines alongside, so the record can later be scored
     # against the market as well as against the result. Not a signal — the

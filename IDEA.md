@@ -97,6 +97,9 @@ DraftKings.
 - [x] Group the MLB screens behind one MLB tab with a screen dropdown, NFL alongside it
 - [x] NFL model integration reusing the existing nfl_data_py projections
 - [x] NFL prop board: yardage, receptions, anytime TD priced off NFL-API projections vs FanDuel lines
+- [x] NFL playoffs: the board, picks and settling run through the Super Bowl, then say the season is over; tested on past playoffs first (EXPERIMENTS_NFL.md)
+- [ ] January 12-13: check the wild card board came up with projections and picks
+- [ ] NFL Mondays: with one game left the board stops correcting our numbers, the problem already fixed for the playoffs; measure it, then decide
 - [x] Rescale projections onto the market's scale — raw gaps read model shrinkage as signal and fade every star
 - [x] Moneyline measured and left alone: closing line is calibrated, every naive strategy loses the vig
 - [x] Fix the projection name join — suffixed veterans (Cook III, Etienne Jr., Pitts Sr.) were typed rookies and projected off a prior

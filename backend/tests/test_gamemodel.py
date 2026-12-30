@@ -133,3 +133,26 @@ def test_unplayed_games_come_back_as_none_not_nan(monkeypatch):
               if r["home_score"] is not None and r["away_score"] is not None]
     assert len(played) == 1, "an unplayed game must not count as a result"
     assert int(played[0]["home_score"]) == 27
+
+
+def test_playoffs_are_scheduled_and_a_neutral_super_bowl_has_no_home_edge(monkeypatch):
+    import pandas as pd
+
+    def g(kind, season, week, home, away, hs, as_, where="Home"):
+        return {"game_type": kind, "season": season, "week": week, "location": where,
+                "gameday": "2027-01-16", "home_team": home, "away_team": away,
+                "home_score": hs, "away_score": as_, "spread_line": 1.0, "total_line": 44.0}
+    # Alternating hosts who each win by the home edge: two even teams.
+    even = [g("REG", 2026, w, h, a, 22.0 + gm.HOME_FIELD, 22.0) for w in range(1, 7)
+            for h, a in (("KC", "BUF"), ("BUF", "KC"))]
+    monkeypatch.setattr(pd, "read_csv", lambda *a, **k: pd.DataFrame(even + [
+        g("WC", 2026, 19, "KC", "BUF", None, None),
+        g("SB", 2026, 22, "KC", "BUF", None, None, "Neutral"),
+        g("WC", 2025, 19, "KC", "BUF", 60.0, 0.0)]))
+    gm._cache.update({"rows": [], "fetched_at": 0.0})
+    wild, = gm.for_week(2026, 19, force=True)
+    bowl, = gm.for_week(2026, 22)
+    gm._cache.update({"rows": [], "fetched_at": 0.0})
+    # And last season's playoff rout is not in the prior.
+    assert wild["exp_margin"] == pytest.approx(gm.HOME_FIELD, abs=0.1)
+    assert bowl["exp_margin"] == pytest.approx(0.0, abs=0.1)

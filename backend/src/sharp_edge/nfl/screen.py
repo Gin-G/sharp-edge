@@ -144,6 +144,10 @@ class NFLBoard:
     forecast_as_of: Optional[int] = None
     odds_age: Optional[int] = None
     odds_error: Optional[str] = None
+    #: Nothing left to play until next season's schedule.
+    season_over: bool = False
+    #: A playoff week the projection run has not reached yet.
+    awaiting_projections: bool = False
     unmatched: list[str] = field(default_factory=list)
     built_at: float = 0.0
 
@@ -153,6 +157,9 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
     today = today or date.today()
     async with httpx.AsyncClient(timeout=30.0) as client:
         wk = await nfl_proj.current_week(today, client=client)
+        if wk.over:
+            return NFLBoard(season=wk.season, week=wk.week, season_over=True,
+                            built_at=time.time())
         proj = await nfl_proj.fetch_projections(wk.season, wk.week, client=client)
 
     season, week = wk.season, wk.week
@@ -185,7 +192,9 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
     got = await nfl_odds.cached_board(wk.window(), state=state, force=force)
     fd = got["board"]
 
+    playoffs = week > nfl_proj.LAST_REGULAR_WEEK
     board = NFLBoard(season=season, week=week, preseason=proj.preseason,
+                     awaiting_projections=playoffs and not proj.rows,
                      forecast_as_of=proj.as_of_week,
                      odds_age=got["age_seconds"], odds_error=got["error"],
                      availability=avail.summary(),
@@ -210,7 +219,8 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
     try:
         preds = {(p["home_team"], p["away_team"]): p
                  for p in gamemodel.for_week(season, week, force=force)}
-        misses = gamesim.residuals(gamemodel._schedule())
+        misses = gamesim.residuals([g for g in gamemodel._schedule()
+                                    if g.get("game_type") == "REG"])
     except Exception as exc:                      # never cost the board its props
         logger.warning("[nfl-screen] game model unavailable: %s", exc)
         preds, misses = {}, []
@@ -280,7 +290,8 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
         pairs = [(ln.line, float(by_key[k][component]))
                  for k, ln in lines.items()
                  if k in by_key and by_key[k].get(component) is not None]
-        fit = model.calibrate_to_market(pairs)
+        fit = (model.PLAYOFF_FITS[market] if playoffs
+               else model.calibrate_to_market(pairs))
         board.fits[market] = (
             {"slope": round(fit[0], 4), "intercept": round(fit[1], 2), "n": len(pairs)}
             if fit else {"slope": None, "intercept": None, "n": len(pairs)}
@@ -308,7 +319,7 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
         # Pass two: anchor the model's level to the market's, then price the
         # disagreement that survives. Without this the model prices its own
         # answer to a different question — see model.probability_offset.
-        offset = model.probability_offset(
+        offset = model.PLAYOFF_OFFSETS[market] if playoffs else model.probability_offset(
             [(r[6], r[7]) for r in raw_rows if r[7] is not None]
         )
         board.prob_fits[market] = {
@@ -776,6 +787,8 @@ def as_payload(board: NFLBoard) -> dict:
         "week": board.week,
         "preseason": board.preseason,
         "forecast_as_of": board.forecast_as_of,
+        "season_over": board.season_over,
+        "awaiting_projections": board.awaiting_projections,
         "props": board.props,
         "signals": signals,
         "held_prior_only": held,

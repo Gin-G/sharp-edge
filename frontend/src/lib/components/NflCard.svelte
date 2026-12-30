@@ -5,7 +5,7 @@
    *  title attribute on the column or chip it explains — the reasoning has not
    *  been deleted, it has been moved off the page and into hover.
    */
-  import { fmtOdds, fmtPct, fmtEv, evClass, MARKET_LABEL, fmtKickoff, shortEvent } from '$lib/nflScreen';
+  import { fmtOdds, fmtPct, fmtEv, evClass, MARKET_LABEL, fmtKickoff, shortEvent, nflWeek } from '$lib/nflScreen';
   import type { NflScreen, NflProp } from '$lib/types';
 
   export let data: NflScreen;
@@ -72,7 +72,7 @@
   <section class="card p-0 overflow-hidden border-emerald-800/50">
     <div class="px-5 py-4 border-b border-border flex items-baseline justify-between flex-wrap gap-2">
       <h2 class="text-sm font-semibold text-emerald-300 uppercase tracking-wider">
-        Week {data.week} Card
+        {data.week > 18 ? `${nflWeek(data.week)} Parlay` : `Week ${data.week} Card`}
       </h2>
       {#if summary?.american != null}
         <span class="text-xs text-slate-400 tabular-nums">

@@ -5,7 +5,9 @@
   import {
     NFL_CACHE_KEY, load as loadScreen, initialState,
     fmtOdds, fmtPct, fmtSigned, fmtEv, fmtKickoff,
+    nflWeek,
   } from '$lib/nflScreen';
+  import NflNotice from '$lib/components/NflNotice.svelte';
   import type { NflScreen, NflGameSim, NflGameRecord, NflSimRecord } from '$lib/types';
 
   let s = initialState(peek<NflScreen>(NFL_CACHE_KEY));
@@ -52,7 +54,7 @@
 <div class="space-y-6">
   <div class="flex items-center justify-between flex-wrap gap-3">
     <p class="text-sm text-slate-400">
-      {#if data}Week {data.week}, {data.season} —{/if}
+      {#if data}{nflWeek(data.week)}, {data.season} —{/if}
       game predictions, {rules ? rules.sims.toLocaleString() : '20,000'} simulations per game
     </p>
     <button
@@ -76,7 +78,10 @@
         Loading board…
       {/if}
     </div>
+  {:else if data?.season_over}
+    <NflNotice {data} />
   {:else if data}
+    <NflNotice {data} />
     <!-- Recommendations, and the record that has to back them. -->
     <section class="card p-0 overflow-hidden">
       <div class="px-5 py-4 border-b border-border flex items-baseline justify-between flex-wrap gap-2">
