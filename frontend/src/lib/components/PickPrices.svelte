@@ -5,7 +5,7 @@
   import { fmtOdds, fmtKickoff, MARKET_LABEL, shortEvent } from '$lib/nflScreen';
   import type { PickPrices } from '$lib/types';
 
-  export let sport: 'nba' | 'nfl';
+  export let sport: 'mlb' | 'nba' | 'nfl';
   export let labels: Record<string, string> = MARKET_LABEL;
 
   const BOOK: Record<string, string> = {

@@ -3,8 +3,8 @@
 A whole slate costs one credit per market per game: about 80 for the NFL's four
 yardage markets and touchdowns, 45 for an NBA night, against a free month of
 500. Our picks only touch a few of those, so this asks for exactly the
-(game, market) pairs a pick is in. That is 10 to 16 credits a check, and one
-check a slate fits the month.
+(game, market) pairs a pick is in. That is 10 to 16 credits a check, or about 3
+for the MLB card, and one check a slate fits the month.
 
 Checks are asked for, never automatic: prices matter in the minutes before a bet
 is placed, and a page load that spent credits would let anyone empty the month.
@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
 import httpx
@@ -27,8 +28,8 @@ from ..config import settings
 from ..fanduel.odds import american_to_decimal, american_to_implied
 from ..nfl.names import event_teams, norm_name
 from .cache import configured
-from .client import (NBA_MARKETS, NFL_MARKETS, QUOTA_FLOOR, SPORT_NBA, SPORT_NFL,
-                     _MAX_CONCURRENCY, OddsAPI, OddsAPIError, OddsAPIQuotaExhausted)
+from .client import (MLB_MARKETS, NBA_MARKETS, NFL_MARKETS, QUOTA_FLOOR, SPORT_MLB,
+                     SPORT_NBA, SPORT_NFL, _MAX_CONCURRENCY, OddsAPI, OddsAPIError, OddsAPIQuotaExhausted)
 from .props import _merge, parse_event
 
 logger = logging.getLogger(__name__)
@@ -48,9 +49,23 @@ def _nba_teams(name: Optional[str]):
     return teams_of(name)
 
 
-_SPORTS: dict[str, tuple[str, dict, Callable]] = {
-    "nba": (SPORT_NBA, NBA_MARKETS, _nba_teams),
-    "nfl": (SPORT_NFL, NFL_MARKETS, event_teams),
+def _mlb_teams(name: Optional[str]):
+    """FanDuel puts the starters in: "Athletics (J Perkins) @ Cleveland
+    Guardians (G Williams)". The club names themselves match the feed's."""
+    parts = re.sub(r"\s*\([^)]*\)", "", name or "").split(" @ ")
+    return tuple(p.strip() for p in parts) if len(parts) == 2 else None
+
+
+def _mlb_norm(name: str) -> str:
+    from .._data import _norm
+    return _norm(name)
+
+
+#: Feed's sport key, its markets, teams from an event name, player name to key.
+_SPORTS: dict[str, tuple[str, dict, Callable, Callable]] = {
+    "mlb": (SPORT_MLB, MLB_MARKETS, _mlb_teams, _mlb_norm),
+    "nba": (SPORT_NBA, NBA_MARKETS, _nba_teams, norm_name),
+    "nfl": (SPORT_NFL, NFL_MARKETS, event_teams, norm_name),
 }
 SPORTS = tuple(_SPORTS)
 
@@ -67,14 +82,46 @@ def _when(stamp: Optional[str]) -> Optional[datetime]:
 
 
 def _same_start(a: Optional[str], b: Optional[str]) -> bool:
-    """The same meeting, not the next night's rematch."""
+    """The same meeting, not the next night's rematch or a doubleheader's other
+    game."""
     x, y = _when(a), _when(b)
-    return bool(x and y and abs(x - y) < timedelta(hours=12))
+    return bool(x and y and abs(x - y) < timedelta(hours=2))
 
 
-def current_picks(sport: str) -> Optional[list[dict]]:
+async def _mlb_card() -> Optional[list[dict]]:
+    """The day's frozen card, with each leg's game and price from FanDuel.
+
+    A leg FanDuel has taken down, because the game started or the batter was
+    scratched, is no longer a bet and drops out."""
+    from .. import batters, tracking
+    from ..fanduel.odds import cached_hit_odds
+    if batters.get_cached() is None:
+        return None
+    day = batters.warm_status()["cached_date"]
+    # tracking's helpers block on this loop, so they are called from a thread.
+    frozen = await asyncio.to_thread(tracking.get_parlay, date.fromisoformat(day))
+    legs = (frozen or {}).get("legs") or []
+    if not legs:
+        return []
+    posted = (await cached_hit_odds(state=settings.fanduel_state))["odds"]
+    out = []
+    for leg in legs:
+        key = _mlb_norm(leg["batter"])
+        q = posted.get(key)
+        if q:
+            out.append({
+                "player": leg["batter"], "key": key, "team": leg.get("team"),
+                "market": "hits", "line": 0.5, "side": "OVER", "odds": q["odds"],
+                "event": " @ ".join(_mlb_teams(q["event_name"]) or [q["event_name"]]),
+                "tipoff": q["event_start"]})
+    return out
+
+
+async def current_picks(sport: str) -> Optional[list[dict]]:
     """The board's picks whose game hasn't started. None if it isn't built."""
-    if sport == "nba":
+    if sport == "mlb":
+        rows, start = await _mlb_card(), "tipoff"
+    elif sport == "nba":
         from ..nba import screen
         board = screen.get_cached()
         rows = [r for r in board.rows if r["pick"]] if board else None
@@ -97,20 +144,20 @@ def current_picks(sport: str) -> Optional[list[dict]]:
     return out
 
 
-def _pairs(sport: str, picks: list[dict]) -> dict[tuple, dict]:
-    """``{teams: {"start", "markets"}}``: the games to ask about."""
-    _, markets, teams_of = _SPORTS[sport]
+def _pairs(sport: str, picks: list[dict]) -> dict[tuple, set]:
+    """``{(teams, start): {markets}}``: the games to ask about."""
+    _, markets, teams_of, _norm = _SPORTS[sport]
     theirs = {ours: key for key, ours in markets.items()}
-    out: dict[tuple, dict] = {}
+    out: dict[tuple, set] = {}
     for p in picks:
         teams, market = teams_of(p["event"]), theirs.get(p["market"])
         if teams and market:
-            out.setdefault(teams, {"start": p["start"], "markets": set()})["markets"].add(market)
+            out.setdefault((teams, p["start"]), set()).add(market)
     return out
 
 
 def cost(sport: str, picks: list[dict]) -> int:
-    return sum(len(g["markets"]) for g in _pairs(sport, picks).values())
+    return sum(len(m) for m in _pairs(sport, picks).values())
 
 
 async def check(sport: str, picks: list[dict], transport=None) -> None:
@@ -120,7 +167,7 @@ async def check(sport: str, picks: list[dict], transport=None) -> None:
                                        "credits_left": None, "error": None})
         if time.time() - st["checked_at"] < COOLDOWN_SECONDS:
             return
-        api_sport, markets, teams_of = _SPORTS[sport]
+        api_sport, markets, teams_of, norm = _SPORTS[sport]
         games = _pairs(sport, picks)
         if not games:
             return
@@ -131,9 +178,11 @@ async def check(sport: str, picks: list[dict], transport=None) -> None:
                 events = await api.fetch_events(client, api_sport)      # free
                 jobs = []
                 for ev in events:
-                    g = games.get(teams_of(f"{ev['away']} @ {ev['home']}"))
-                    if g and _same_start(g["start"], ev["commence"]):
-                        jobs.append((ev["id"], sorted(g["markets"])))
+                    teams = teams_of(f"{ev['away']} @ {ev['home']}")
+                    wanted = {m for (t, start), ms in games.items() for m in ms
+                              if t == teams and _same_start(start, ev["commence"])}
+                    if wanted:
+                        jobs.append((ev["id"], sorted(wanted)))
                 sem = asyncio.Semaphore(_MAX_CONCURRENCY)
 
                 async def one(event_id: str, wanted: list[str]) -> dict:
@@ -153,7 +202,7 @@ async def check(sport: str, picks: list[dict], transport=None) -> None:
         slate: dict = {}
         for p in payloads:
             if p:
-                _merge(slate, parse_event(p, markets, norm_name))
+                _merge(slate, parse_event(p, markets, norm))
         st["credits_left"] = api.remaining
         if slate:
             missed = len(games) - sum(1 for p in payloads if p)
@@ -184,6 +233,8 @@ def price_picks(slate: dict, picks: list[dict]) -> list[dict]:
         quotes = {}
         for book, markets in slate.items():
             e = (markets.get(p["market"]) or {}).get(p["key"])
+            if e and p["market"] == "hits" and e["line"] != p["line"]:
+                continue        # two hits is another bet, not another number
             odds = e and e["over" if p["side"] == "OVER" else "under"]
             if odds is not None and odds != "" and _same_start(e.get("event_start"), p["start"]):
                 quotes[book] = {"line": e["line"], "odds": odds}
@@ -219,8 +270,8 @@ def arbs(slate: dict) -> tuple[list[dict], int]:
     return sorted(out, key=lambda r: -r["return_pct"]), len(rows)
 
 
-def as_payload(sport: str, can_check: bool) -> dict:
-    picks = current_picks(sport) or []
+async def as_payload(sport: str, can_check: bool) -> dict:
+    picks = await current_picks(sport) or []
     st = _state.get(sport) or {}
     age = time.time() - st["checked_at"] if st.get("checked_at") else None
     fresh = age is not None and age < ARB_MAX_AGE_SECONDS

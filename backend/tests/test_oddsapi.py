@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from sharp_edge import books, pricing
+from sharp_edge import books
 from sharp_edge.oddsapi import props
 from sharp_edge.oddsapi.client import (
     QUOTA_FLOOR,
@@ -235,77 +235,6 @@ def test_same_day_accepts_a_late_start_that_stamps_as_tomorrow_utc():
     assert not _same_day("not-a-date", date(2026, 9, 23))
 
 
-# --------------------------------------------------------------------------
-# Multi-book pricing
-# --------------------------------------------------------------------------
-
-def _slate(dk=-180, fd=-155):
-    return props.parse_event(
-        _event([
-            {"key": "draftkings", "markets": [_hits_market(over=dk)]},
-            {"key": "fanduel", "markets": [_hits_market(over=fd)]},
-        ]),
-        {"batter_hits": "hits"},
-        _norm,
-    )
-
-
-def test_attach_book_prices_names_the_book_paying_most():
-    rows = [{"batter": "Rafael Devers", "model_p": 0.70}]
-    pricing.attach_book_prices(rows, _slate(dk=-180, fd=-155), market="hits")
-    r = rows[0]
-    assert set(r["books"]) == {"draftkings", "fanduel"}
-    # -155 pays more than -180 for the same outcome.
-    assert r["best_book"] == "fanduel"
-    assert r["best_odds"] == -155
-    assert r["best_ev"] > r["books"]["draftkings"]["ev"]
-
-
-def test_attach_book_prices_computes_edge_against_the_model():
-    rows = [{"batter": "Rafael Devers", "model_p": 0.70}]
-    pricing.attach_book_prices(rows, _slate(), market="hits")
-    dk = rows[0]["books"]["draftkings"]
-    # -180 implies 64.3%; the model says 70%, so ~5.7 points of edge.
-    assert dk["edge_pts"] == pytest.approx(5.7, abs=0.2)
-    assert dk["devig_p"] == pytest.approx(0.607, abs=1e-3)
-
-
-def test_attach_book_prices_survives_a_row_the_model_could_not_score():
-    """Ranking is on price, not EV, precisely so an unscored row still gets a
-    best book rather than dropping out of the comparison."""
-    rows = [{"batter": "Rafael Devers", "model_p": None}]
-    pricing.attach_book_prices(rows, _slate(), market="hits")
-    assert rows[0]["best_book"] == "fanduel"
-    assert "ev" not in rows[0]["books"]["draftkings"]
-
-
-def test_attach_book_prices_is_explicit_when_nobody_quoted_the_player():
-    rows = [{"batter": "Nobody At All", "model_p": 0.70}]
-    pricing.attach_book_prices(rows, _slate(), market="hits")
-    assert rows[0]["books"] == {}
-    assert rows[0]["best_book"] is None
-    assert rows[0]["best_odds"] is None
-
-
-def test_attach_book_prices_ignores_the_meta_key():
-    """_meta rides in the slate alongside the books and is not one."""
-    slate = {**_slate(), "_meta": {"quota_remaining": 400}}
-    rows = [{"batter": "Rafael Devers", "model_p": 0.70}]
-    pricing.attach_book_prices(rows, slate, market="hits")
-    assert "_meta" not in rows[0]["books"]
-
-
-def test_attach_book_prices_leaves_the_fanduel_columns_alone():
-    """Additive by design: the board must price exactly as it did before, so a
-    missing Odds API key costs the comparison and nothing else."""
-    rows = [{"batter": "Rafael Devers", "model_p": 0.70,
-             "fd_odds": -175, "fd_market_id": "708.1", "fd_selection_id": "999"}]
-    pricing.attach_book_prices(rows, _slate(), market="hits")
-    assert rows[0]["fd_odds"] == -175
-    assert rows[0]["fd_market_id"] == "708.1"
-    assert rows[0]["fd_selection_id"] == "999"
-
-
 # ---------------------------------------------------------------------------
 # Our picks at every book (oddsapi/picks.py)
 # ---------------------------------------------------------------------------
@@ -416,3 +345,77 @@ def test_an_arbitrage_names_each_side_and_what_to_stake():
     assert under * 2.05 == pytest.approx(100 + a["return_pct"], abs=0.2)
     # A game under way is priced live at one book and stale at another.
     assert pick_prices.arbs(slate("2026-01-01T00:00:00Z")) == ([], 0)
+
+
+def test_a_second_number_for_a_player_does_not_overwrite_the_first():
+    ladder = {"key": "batter_hits", "outcomes": [
+        {"name": "Over", "description": "Rafael Devers", "price": p, "point": n}
+        for n, p in ((0.5, -180), (1.5, 260))]}
+    slate = props.parse_event(_event([{"key": "draftkings", "markets": [ladder]}]),
+                              {"batter_hits": "hits"}, _norm)
+    e = slate["draftkings"]["hits"]["rafael devers"]
+    assert (e["line"], e["over"]) == (0.5, -180)
+
+
+@pytest.mark.asyncio
+async def test_the_mlb_card_is_what_gets_priced(picks_feed, monkeypatch):
+    """Only legs FanDuel still has up, in the right game of a doubleheader."""
+    from sharp_edge import batters, tracking
+    from sharp_edge.fanduel import odds as fd
+    late = (datetime.now(timezone.utc) + timedelta(hours=9)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    async def posted(**kw):
+        return {"odds": {"jose ramirez": {
+            "odds": -210, "event_start": _SOON,
+            "event_name": "Athletics (J Perkins) @ Cleveland Guardians (G Williams)"}}}
+    monkeypatch.setattr(batters, "get_cached", lambda: object())
+    monkeypatch.setattr(batters, "warm_status", lambda: {"cached_date": "2026-09-20"})
+    monkeypatch.setattr(tracking, "get_parlay", lambda day: {"legs": [
+        {"batter": "José Ramírez", "team": "Cleveland Guardians", "fd_odds": -205},
+        {"batter": "Already Playing", "team": "New York Mets", "fd_odds": -190}]})
+    monkeypatch.setattr(fd, "cached_hit_odds", posted)
+
+    mine = await pick_prices.current_picks("mlb")
+    assert [(p["player"], p["odds"], p["event"]) for p in mine] == [
+        ("José Ramírez", -210, "Athletics @ Cleveland Guardians")]
+    assert pick_prices.cost("mlb", mine) == 1
+
+    paid = []
+
+    def handler(request):
+        head = {"x-requests-remaining": "400"}
+        game = {"home_team": "Cleveland Guardians", "away_team": "Athletics"}
+        if request.url.path.endswith("/events"):
+            return httpx.Response(200, headers=head, json=[
+                {"id": "game1", "commence_time": _SOON, **game},
+                {"id": "game2", "commence_time": late, **game}])
+        paid.append((request.url.path.split("/")[-2], request.url.params["markets"]))
+        return httpx.Response(200, headers=head, json={
+            "id": "game1", "commence_time": _SOON, **game, "bookmakers": [
+                {"key": b, "markets": [_hits_market(over=o, player="Jose Ramirez")]}
+                for b, o in (("fanduel", -210), ("betmgm", -180))]})
+    await pick_prices.check("mlb", mine, httpx.MockTransport(handler))
+    assert paid == [("game1", "batter_hits")]
+    row = (await pick_prices.as_payload("mlb", can_check=True))["rows"][0]
+    assert row["best"] == "betmgm" and row["quotes"]["betmgm"]["odds"] == -180
+
+
+@pytest.mark.asyncio
+async def test_no_mlb_board_is_not_an_empty_card(monkeypatch):
+    from sharp_edge import batters
+    monkeypatch.setattr(batters, "get_cached", lambda: None)
+    assert await pick_prices.current_picks("mlb") is None
+
+
+def test_two_hits_is_not_a_price_for_one():
+    def hits(line, over):
+        return {"key": "batter_hits", "outcomes": [
+            {"name": "Over", "description": "Rafael Devers", "price": over, "point": line}]}
+    slate = props.parse_event(
+        {"commence_time": _SOON, "bookmakers": [
+            {"key": "fanduel", "markets": [hits(1.5, 240)]},
+            {"key": "draftkings", "markets": [hits(0.5, -170)]}]},
+        {"batter_hits": "hits"}, _norm)
+    row = pick_prices.price_picks(slate, [_pick(
+        key="rafael devers", market="hits", line=0.5, side="OVER", odds=-200)])[0]
+    assert list(row["quotes"]) == ["draftkings"] and row["best"] == "draftkings"

@@ -757,34 +757,6 @@ async def batter_screen():
         logger.warning("odds enrichment failed: %s", e)
         odds_meta["error"] = str(e)
 
-    # Every other book's price for the same leg, through the aggregator.
-    #
-    # Additive by design: FanDuel above still sets fd_odds and the ids the
-    # bet-slip link is built from, and this only attaches a `books` map and
-    # names the best price. So a missing or unconfigured key costs the
-    # comparison and nothing else — the board prices exactly as it did before.
-    books_meta = {"error": None, "age_seconds": None, "books": [], "quota": {}}
-    try:
-        from . import pricing as _pricing
-        from .oddsapi import cache as _oddscache
-        from .oddsapi.props import books_in
-
-        if _oddscache.configured():
-            got = await _oddscache.cached_slate("mlb")
-            _pricing.attach_book_prices(picks, got["slate"], market="hits")
-            _pricing.attach_book_prices(today, got["slate"], market="hits")
-            books_meta = {
-                "error": got["error"],
-                "age_seconds": got["age_seconds"],
-                "books": books_in(got["slate"]),
-                "quota": got["quota"],
-            }
-        else:
-            books_meta["error"] = "no Odds API key configured"
-    except Exception as e:
-        logger.warning("multi-book pricing failed: %s", e)
-        books_meta["error"] = str(e)
-
     # The day's bundle: the two most likely to record a hit, one leg per
     # game, plus every other leg that pays for the risk it adds — and a link
     # that loads it straight into the bet slip. The first two are chosen on
@@ -846,7 +818,6 @@ async def batter_screen():
         "as_of": status["cached_date"],
         "stale": bool(status.get("stale")),
         "odds": odds_meta,
-        "books": books_meta,
         "bundle": {
             "legs": legs,
             "frozen_at": (frozen or {}).get("created_at"),
@@ -939,7 +910,7 @@ async def odds_picks(request: Request, sport: str = Depends(_picks_sport)):
     """Every book's price on the board's current picks, as last checked. Reading
     it spends nothing."""
     from .oddsapi import picks
-    return picks.as_payload(sport, can_check=_is_owner(request.session))
+    return await picks.as_payload(sport, can_check=_is_owner(request.session))
 
 
 @app.post("/odds/picks", dependencies=[Depends(require_maintenance)])
@@ -948,11 +919,11 @@ async def check_odds_picks(sport: str = Depends(_picks_sport)):
     from .oddsapi import picks
     if not picks.configured():
         raise HTTPException(501, "No Odds API key configured.")
-    rows = picks.current_picks(sport)
+    rows = await picks.current_picks(sport)
     if rows is None:
         raise HTTPException(503, "The board is still building.", headers={"Retry-After": "5"})
     await picks.check(sport, rows)
-    return picks.as_payload(sport, can_check=True)
+    return await picks.as_payload(sport, can_check=True)
 
 
 @app.get("/batters/pitcher-form")

@@ -84,7 +84,8 @@ DraftKings.
 - [ ] Judge the NBA picks once a few hundred have settled: beat the closing price or retire them (EXPERIMENTS_NBA.md)
 - [x] Add an ODDS_API_KEY in production — live and tested on the free plan (500 credits a month)
 - [x] Show other books' prices beside the NBA and NFL picks, with any arbitrage in the same games: the owner presses a button and only the games and props we picked are paid for
-- [ ] MLB before the season: price the batter picks the same way, so page loads stop spending odds credits
+- [x] MLB before the season: price the day's card the same way (about 3 credits a check), so page loads stop spending odds credits
+- [ ] Opening day 2027: run one MLB price check and confirm the books' one-hit prices come through; there were no games to test on
 - [ ] BetMGM integration
 - [ ] Caesars and ESPN Bet integrations
 - [x] Line shopping: pull the same market across connected books and surface the best price

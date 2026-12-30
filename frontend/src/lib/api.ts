@@ -268,12 +268,12 @@ export function getGameLines(sport: 'nba' | 'nfl'): Promise<GameLines> {
 }
 
 /** Our current picks at every book, as last checked. Free to read. */
-export function getPickPrices(sport: 'nba' | 'nfl'): Promise<PickPrices> {
+export function getPickPrices(sport: 'mlb' | 'nba' | 'nfl'): Promise<PickPrices> {
   return req<PickPrices>(`/odds/picks?sport=${sport}`);
 }
 
 /** Check them now. Owner only: it spends odds credits. */
-export function checkPickPrices(sport: 'nba' | 'nfl'): Promise<PickPrices> {
+export function checkPickPrices(sport: 'mlb' | 'nba' | 'nfl'): Promise<PickPrices> {
   return req<PickPrices>(`/odds/picks?sport=${sport}`, { method: 'POST' });
 }
 

@@ -93,13 +93,6 @@ export interface BatterRow {
   edge_pts: number | null;
   kelly: number | null;
   breakeven_odds: number;
-  // Every other book's price for the same leg, via the aggregator. Absent
-  // when no Odds API key is configured — the FanDuel columns above are
-  // unaffected either way.
-  books?: Record<string, BookQuote>;
-  best_book?: string | null;
-  best_odds?: number | null;
-  best_ev?: number | null;
 }
 
 /** One book's quote for a leg.
@@ -153,21 +146,6 @@ export interface BatterScreen {
     age_seconds: number | null;
     error: string | null;
     count: number;
-  };
-  // The multi-book board. `quota` carries the aggregator's remaining credit
-  // balance, which is the binding constraint on how often prices refresh.
-  books?: {
-    error: string | null;
-    age_seconds: number | null;
-    books: string[];
-    quota: {
-      quota_remaining?: number | null;
-      quota_used?: number | null;
-      events_fetched?: number;
-      events_total?: number;
-      partial?: boolean;
-      quota_exhausted?: boolean;
-    };
   };
   bundle?: {
     // The card is served from the frozen record once one exists, and those

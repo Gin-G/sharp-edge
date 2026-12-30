@@ -116,6 +116,10 @@ def parse_event(payload: dict, markets: dict[str, str], norm: Callable[[str], st
                     "over": None, "under": None,
                     "book": book_key, "market": our_market, **event_meta,
                 })
+                # One number a player: a second one's price must not be read
+                # against the first one's line.
+                if outcome.get("point") != entry["line"]:
+                    continue
                 side = (outcome.get("name") or "").strip().lower()
                 price = outcome.get("price")
                 if side in _OVER_NAMES:
