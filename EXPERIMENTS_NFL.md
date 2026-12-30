@@ -1636,6 +1636,36 @@ one season, and "earlier" was tested one way only, week 16 onto week 17.
 
 None of this says the picks win: the record stood at 370-357, -6.3% ROI.
 
-**Left alone:** the same thin board happens every ordinary Monday, when one game
-is left. Uncommitted picks for that game are re-read off the raw gap.
+## Mondays (2026-12-30)
 
+FanDuel drops a game's props at kickoff, so the weekly correction was refitted on
+fewer and fewer lines, and picks not yet locked were re-judged with it. By the last
+game the receptions and receiving slopes had ranged from 0.58 to 1.05 (weeks 5-15; full
+boards sit near 0.9) and weeks 6, 13 and 16 had fewer than 12 lines, so no
+correction at all.
+
+Tested on the archived lines of weeks 16 and 17, each game in turn playing the
+Monday game. "Right" is the share of flags the full board agrees with:
+
+| Corrected with | Receiving wk 16 / 17 | Receptions wk 16 / 17 |
+|---|---|---|
+| Nothing (under 12 lines) | 77% / 89% | 57% / 62% |
+| Its own lines (before) | 80% / 94% | 71% / 64% |
+| The other games' lines (now) | 89% / 100% | 91% / 100% |
+
+**Shipped:** the correction also uses the last line of every game already played this
+week, from `nfl_lines` (`tracking.played_lines`). Playoff weeks keep their constants.
+
+Against results, week 16 only, 402 rows, intervals resample games:
+
+- Against no correction, the probabilities are clearly better: log loss lower by
+  0.23 [0.15, 0.31].
+- Against a game's own lines they are level or better: 0.03 [-0.003, 0.09].
+- **Flagged picks went the other way:** 31-12 on own lines, 40-27 on the week's, a
+  gap of 12 points [-0.5, 23]. That is one week and just short of clear. The
+  season's real last-game picks do not repeat it: those the week's correction would
+  have kept went 24-25, those it would have dropped 10-11.
+
+So this makes Monday follow the same rule as Sunday. It is not evidence of profit. If
+own-game correction keeps winning on more archived weeks, that is a new pick rule to
+test on every game, not a reason to use it only on Mondays.

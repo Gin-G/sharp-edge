@@ -45,6 +45,7 @@ measurable, since every pick keeps the price and projection it was recorded at.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import date, datetime, timezone
@@ -82,12 +83,17 @@ NFLVERSE_SNAPS = (
 )
 
 _db = None
+_loop: Optional[asyncio.AbstractEventLoop] = None
 
 
 def configure(db) -> None:
     """Wire in the app's database. Called from the FastAPI lifespan."""
-    global _db
+    global _db, _loop
     _db = db
+    try:
+        _loop = asyncio.get_running_loop()
+    except RuntimeError:
+        _loop = None
 
 
 def _require_db():
@@ -216,6 +222,25 @@ def _leg_row(r: dict, season: int, week: int, source: str) -> dict:
         "over_selection_id": r.get("over_selection_id"),
         "under_selection_id": r.get("under_selection_id"),
     }
+
+
+async def played_lines(season: int, week: int) -> list[dict]:
+    """The last line of every prop this week whose game has started.
+
+    FanDuel drops a game's props at kickoff, so by Monday the board is one game.
+    ``screen.build_board`` measures its market correction on these as well.
+    The board builds on its own event loop in a thread, and the database belongs
+    to the app's, hence the hop.
+    """
+    if _db is None:
+        return []
+    call = _db.list_nfl_lines(season, week)
+    if _loop is None or _loop is asyncio.get_running_loop():
+        rows = await call
+    else:
+        rows = await asyncio.wait_for(asyncio.wrap_future(
+            asyncio.run_coroutine_threadsafe(call, _loop)), timeout=30)
+    return [r for r in rows if card_mod.kickoff_passed(r)]
 
 
 async def archive_lines(payload: dict) -> int:

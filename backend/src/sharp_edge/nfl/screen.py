@@ -36,7 +36,7 @@ import httpx
 
 from ..fanduel.odds import american_to_implied
 from . import (altparlay, availability as nfl_avail, card as card_mod, gamemodel, gamesim,
-               model, odds as nfl_odds, projections as nfl_proj)
+               model, odds as nfl_odds, projections as nfl_proj, tracking as nfl_tracking)
 from .names import event_teams
 
 logger = logging.getLogger(__name__)
@@ -280,6 +280,16 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
             "vacated_by": [v["player"] for v in vac.players] if vac else None,
         }
 
+    # Lines from this week's games that have already started. They are off the
+    # board, but the correction below needs a whole week to be measured on: a
+    # Monday game's own dozen lines got a third of its receptions flags wrong
+    # (EXPERIMENTS_NFL.md, "Mondays").
+    try:
+        played = [] if playoffs else await nfl_tracking.played_lines(season, week)
+    except Exception as e:
+        logger.warning("[nfl] this week's earlier lines unavailable: %r", e)
+        played = []
+
     matched: set[str] = set()
     for market in model.MARKETS:
         component, volume_key = _MARKET_INPUTS[market]
@@ -290,12 +300,24 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
         pairs = [(ln.line, float(by_key[k][component]))
                  for k, ln in lines.items()
                  if k in by_key and by_key[k].get(component) is not None]
+        earlier = [r for r in played if r["market"] == market
+                   and r["player_key"] not in lines and r.get("projection") is not None]
+        pairs += [(r["line"], float(r["projection"])) for r in earlier]
         fit = (model.PLAYOFF_FITS[market] if playoffs
                else model.calibrate_to_market(pairs))
         board.fits[market] = (
             {"slope": round(fit[0], 4), "intercept": round(fit[1], 2), "n": len(pairs)}
             if fit else {"slope": None, "intercept": None, "n": len(pairs)}
         )
+
+        def read(line: float, raw: float, p: dict) -> tuple:
+            adjusted = model.adjusted_projection(line, raw, fit)
+            volume = model.derive_volume(
+                market, adjusted, p.get(volume_key) if volume_key else None
+            )
+            return adjusted, volume, model.prop_probability(
+                market, adjusted, line, est_season=adjusted, volume=volume
+            )
 
         # Pass one: the model's own read on every row in this market.
         raw_rows = []
@@ -305,13 +327,7 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
                 continue
             matched.add(key)
             raw = float(p[component])
-            adjusted = model.adjusted_projection(ln.line, raw, fit)
-            volume = model.derive_volume(
-                market, adjusted, p.get(volume_key) if volume_key else None
-            )
-            p_over = model.prop_probability(
-                market, adjusted, ln.line, est_season=adjusted, volume=volume
-            )
+            adjusted, volume, p_over = read(ln.line, raw, p)
             fair_over, _ = model.devig_two_way(ln.over, ln.under)
             raw_rows.append((key, ln, p, raw, adjusted, volume, p_over,
                              fair_over))
@@ -319,13 +335,18 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
         # Pass two: anchor the model's level to the market's, then price the
         # disagreement that survives. Without this the model prices its own
         # answer to a different question — see model.probability_offset.
-        offset = model.PLAYOFF_OFFSETS[market] if playoffs else model.probability_offset(
-            [(r[6], r[7]) for r in raw_rows if r[7] is not None]
-        )
+        reads = [(r[6], r[7]) for r in raw_rows if r[7] is not None]
+        for r in earlier:
+            fair, _ = model.devig_two_way(r.get("over_odds"), r.get("under_odds"))
+            if fair is not None:
+                reads.append((read(r["line"], float(r["projection"]),
+                                   by_key.get(r["player_key"], {}))[2], fair))
+        offset = (model.PLAYOFF_OFFSETS[market] if playoffs
+                  else model.probability_offset(reads))
         board.prob_fits[market] = {
             "offset": round(offset, 4) if offset is not None else None,
             "shrink": shrink,
-            "n": sum(1 for r in raw_rows if r[7] is not None),
+            "n": len(reads),
         }
 
         for (key, ln, p, raw, adjusted, volume, p_raw, fair) in raw_rows:
