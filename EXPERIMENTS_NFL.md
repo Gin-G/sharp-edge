@@ -1464,3 +1464,59 @@ projections were published. The 4-12 record for weeks 1-16 is therefore a record
 of August's numbers, not of the in-season model. Cards from week 18 on are the
 first that aren't. Paper tickets and TD picks, which are held back on a preseason
 projection, now start on Monday night as well.
+
+## Refitting passing yards: calibrated now, still not a bet (Dec 2026)
+
+**Why it ran hot.** Two reasons. The model compared a quarterback's average with
+the line as a ratio of logs, and quarterback averages regress toward ~225 in
+plain yards. And it was fitted on 2015-22: starters threw for 253 yards a game in
+2015 and 227 in 2026. Passing now has its own three-term logistic in yards
+(last four games, season to date, the line), fitted on 2020-25 starters (15+
+attempts a game). Scored on seasons outside the fit:
+
+| test | form | log loss | reads 70%+ | lands |
+|---|---|---|---|---|
+| 2023-25, fitted on 2015-22 | log (old) | 0.5413 | 82.7 | 78.6 |
+| 2023-25, fitted on 2015-22 starters | yards | 0.5365 | 81.2 | 79.4 |
+| 2026, fitted on 2015-22 | log (old) | 0.5329 | 82.7 | 79.3 |
+| 2026, fitted on 2020-25 starters | yards (shipped) | **0.5292** | 80.8 | 80.0 |
+
+Adding attempts changed nothing. The 2026 improvement there is -0.0036
+[-0.0089, +0.0017] by quarterback game, so on trailing form alone it is not
+settled.
+
+**On FanDuel's own ladders.** The app has archived every passing rung since week
+8: 2,581 rungs over 266 quarterback games through week 16. Boards rebuilt week by
+week with the shipped centring and shrink (the old form reproduces the stored
+probabilities at r = 0.997):
+
+| | log loss | reads 70%+ | lands |
+|---|---|---|---|
+| FanDuel's fair price | **0.4668** | 81.4 | 80.5 |
+| old form | 0.4725 | 82.7 | 80.1 |
+| new form | 0.4686 | 81.2 | 80.5 |
+
+New beats old by -0.0039 [-0.0078, -0.0001], 6 of 9 weeks. Neither beats the
+price.
+
+**Why it stays off the card.** Regressing the result on the market's median and
+our disagreement with it gives our projection a weight of **+0.05
+[-0.18, +0.27]** (265 games). The market's median missed by 58.5 yards on average,
+our projection by 68.1. A second forecast built from form, opponent, Vegas team
+total and wind did no better: -0.04 [-0.41, +0.40]. A weight as large as 0.25
+can't be ruled out, so look again with a full 2027 of ladders.
+
+**Still open: passing rungs in the parlays.** `altparlay.PROJ_MARKETS` lets a
+passing rung into the double-up and lotto when our chance is 5+ points over fair.
+Every archived rung that met the chance, gap and price rules, before the
+starter and one-leg-per-player rules:
+
+| rule | form | rungs (games) | we said | fair | landed | ROI |
+|---|---|---|---|---|---|---|
+| lotto, 55%+ | old | 86 (49) | 68.1 | 58.2 | 59.3 | -3.2% [-25, +21] |
+| lotto, 55%+ | new | 84 (49) | 66.5 | 57.6 | 53.6 | -11.3% [-34, +13] |
+| double-up, 70%+ | old | 78 (53) | 80.1 | 70.8 | 74.4 | -0.4% [-15, +14] |
+| double-up, 70%+ | new | 50 (36) | 77.5 | 69.5 | 64.0 | -12.0% [-36, +7] |
+
+They land near the price, not near what we said. Nothing here separates the two
+forms, and nothing shows the gap is worth paying for.

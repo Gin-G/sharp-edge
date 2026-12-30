@@ -76,6 +76,10 @@ MARKETS = {
 }
 
 FEATURES = ["gap", "gap_std", "logvol", "logline"]
+# Passing yards is fitted in plain yards on quarterbacks who start; the log form
+# ran 4-5 points hot there. See EXPERIMENTS_NFL.md, "Refitting passing yards".
+PASSING_FEATURES = ["est_y", "std_y", "line_y"]
+PASSING_MIN_ATTEMPTS = 15
 TD_FEATURES = ["log_td_rate", "log_touches", "log_tgt", "is_rb", "is_te"]
 
 TRAIN = range(2015, 2023)
@@ -113,7 +117,7 @@ def load_weekly(seasons, cache: Path | None) -> pd.DataFrame:
             continue
         print(f"  downloading {s}…", flush=True)
         df = pd.read_parquet(NFLVERSE_WEEKLY.format(season=s))
-        if cached:
+        if cached and s <= 2025:
             cache.mkdir(parents=True, exist_ok=True)
             df.to_parquet(cached)
         frames.append(df)
@@ -156,7 +160,7 @@ def prop_frame(df: pd.DataFrame, market: str) -> pd.DataFrame:
     d = df[df.position.isin(spec["positions"]) & (df.games_prior >= MIN_GAMES_PRIOR)]
     # A market only exists for a player the offence actually uses; one carry a
     # month is not a posted line.
-    d = d[d[f"t4_{vol}"] > 0.5]
+    d = d[d[f"t4_{vol}"] >= (PASSING_MIN_ATTEMPTS if market == "passing_yards" else 0.5)]
 
     frames = []
     for line in spec["lines"]:
@@ -185,6 +189,9 @@ def add_prop_features(long: pd.DataFrame) -> pd.DataFrame:
     out["gap_std"] = np.log1p(out.est_std.clip(lower=0)) - np.log1p(out.line)
     out["logvol"] = np.log1p(out.vol.clip(lower=0))
     out["logline"] = np.log1p(out.line)
+    out["est_y"] = out.est.clip(lower=0) / 100
+    out["std_y"] = out.est_std.clip(lower=0) / 100
+    out["line_y"] = out.line / 100
     return out
 
 
@@ -302,6 +309,8 @@ def emit(results: dict) -> None:
     for market, r in results.items():
         if market == "anytime_td":
             continue
+        if market == "passing_yards":
+            print("    # passing_yards goes in _PASSING_COEF, not here")
         print(f'    "{market}": {{')
         print(f'        "intercept": {r["intercept"]:.6f},')
         for f, b in r["coef"].items():
@@ -330,22 +339,30 @@ def main() -> int:
                     help="directory for downloaded nflverse parquet")
     ap.add_argument("--from-season", type=int, default=2015)
     ap.add_argument("--test-from", type=int, default=2023)
+    ap.add_argument("--through", type=int, default=2025,
+                    help="last season to load; a season after 2025 is not "
+                         "cached, since it may still be in progress")
     ap.add_argument("--platt", action="store_true",
                     help="hold the season before the test block out of the fit "
                          "and use it for a Platt correction (measured worse — "
                          "see PLATT_TRIGGER_PTS)")
     args = ap.parse_args()
 
-    seasons = list(range(args.from_season, 2026))
+    seasons = list(range(args.from_season, args.through + 1))
     # With --platt the season before the test block is held out of the fit, so
     # a correction is never fit on the rows it is scored against. Without it
     # that season trains like any other, which measures better.
     train = range(args.from_season, args.test_from - (1 if args.platt else 0))
     validate = args.test_from - 1 if args.platt else None
-    test = range(args.test_from, 2026)
+    test = range(args.test_from, args.through + 1)
 
     print(f"Loading nflverse weekly stats {seasons[0]}-{seasons[-1]}…")
-    df = prepare(load_weekly(seasons, args.cache))
+    raw = load_weekly(seasons, args.cache)
+    if args.market and "anytime_td" not in args.market:
+        # The trailing averages are the slow part, so skip players no fit uses.
+        raw = raw[raw.position.isin({q for m in args.market
+                                     for q in MARKETS[m]["positions"]})]
+    df = prepare(raw)
     print(f"  {len(df):,} player-weeks")
     print(f"  train {train.start}-{train.stop-1}"
           + (f", validate {validate}" if validate else "")
@@ -360,7 +377,7 @@ def main() -> int:
             features = TD_FEATURES
         else:
             long = prop_frame(df, market)
-            features = FEATURES
+            features = PASSING_FEATURES if market == "passing_yards" else FEATURES
         tr = long[long.season.isin(train)]
         va = long[long.season == validate] if validate else None
         te = long[long.season.isin(test)]

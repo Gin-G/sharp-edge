@@ -49,7 +49,7 @@ from ..fanduel.odds import american_to_decimal, american_to_implied
 #
 # The ordering across markets is the finding worth keeping: ``gap_std``, the
 # season-to-date estimate, carries far more weight than ``gap``, the trailing-4
-# one, in every market except passing yards. Recent form matters less than the
+# one, in every market. Recent form matters less than the
 # book's own framing of a player suggests.
 _PROP_COEF = {
     "receiving_yards": {
@@ -73,13 +73,6 @@ _PROP_COEF = {
         "logvol": 1.210494,
         "logline": -1.126234,
     },  # AUC 0.8981, worst calibration bucket 1.9pts
-    "passing_yards": {
-        "intercept": 16.079573,
-        "gap": 1.185546,
-        "gap_std": 0.973103,
-        "logvol": -0.225882,
-        "logline": -2.808608,
-    },  # AUC 0.8105 — see PASSING_YARDS_CAVEAT
 }
 
 _TD_COEF = {
@@ -91,23 +84,35 @@ _TD_COEF = {
     "is_te": 0.071722,
 }  # AUC 0.7284
 
-# Passing yards is the one market whose fit is *overconfident*, and it is worth
-# stating plainly rather than burying in a coefficient table. On held-out
-# 2023-25 it reads 77.5% where the outcome is 72.8%, and 87.6% where it is
-# 82.7% — a 4-5 point overstatement right through the range a bet would be
-# taken from. Every other market misses by under 2 points and errs low.
+# Passing yards has its own shape, in plain yards rather than logs.
 #
-# Overstating is the direction that costs money: it inflates EV, inflates the
-# parlay, and inflates the Kelly stake all at once. So the market ships
-# excluded from card selection by default (``BETTABLE``) while still being
-# priced and displayed, which is how this repo has handled every rule that
-# measured badly.
+# The log form the other markets use ran 4-5 points hot here. A ratio treats 180
+# against 150 like 300 against 250, and quarterbacks do not work that way: a big
+# average regresses toward ~225 in yards. It was also fitted on 2015-22, and
+# starters throw for about 25 fewer yards a game now than in 2015. Fitted on
+# 2020-25 starters and scored on 2026: reads 80.8% above 70%, lands 80.0%.
+#
+#   scripts/calibrate_nfl.py --market passing_yards --from-season 2020 \
+#                            --test-from 2026 --through 2026
+#
+# Per 100 yards. The two estimates are last four games and season to date.
+_PASSING_COEF = {
+    "intercept": 2.527353,
+    "est_y": 0.288416,
+    "std_y": 0.778190,
+    "line_y": -2.187131,
+}
+
+# Calibrated is not the same as knowing something the price does not. Against
+# FanDuel's own ladders, weeks 8-16 of 2026, our projection earns no weight
+# beside the market's number (+0.05, 95% CI -0.18 to +0.27, 265 quarterback
+# games), so the market is priced and shown but stays off the card.
 PASSING_YARDS_CAVEAT = (
-    "The passing-yards fit runs 4-5 points hot on held-out seasons "
-    "(reads 87.6%, lands 82.7%). Shown for context; not selected onto the card."
+    "Passing yards is priced but not picked: over 265 quarterback games in 2026 "
+    "our projection added nothing to FanDuel's line."
 )
 
-MARKETS = tuple(_PROP_COEF)
+MARKETS = tuple(_PROP_COEF) + ("passing_yards",)
 # Rushing yards is priced and shown but no longer selected. On the live record
 # it went 60-81 (42.6%, -19.9% ROI) over weeks 1-7, it lost in both halves of
 # that sample — 53-67 on the picks seen when Finding 13 was written, then 7-14
@@ -370,6 +375,12 @@ def prop_probability(market: str, est: float, line: float,
     Feed ``adjusted_projection``, not the raw projection — see the module
     docstring for what happens otherwise.
     """
+    if market == "passing_yards":
+        c = _PASSING_COEF
+        last4 = max(0.0, _f(est, 0.0))
+        season = max(0.0, _f(est_season if est_season is not None else last4, last4))
+        return _sigmoid(c["intercept"] + (c["est_y"] * last4 + c["std_y"] * season
+                                          + c["line_y"] * max(0.0, line)) / 100)
     coef = _PROP_COEF[market]
     f = features(est, est_season, volume, line)
     z = coef["intercept"]

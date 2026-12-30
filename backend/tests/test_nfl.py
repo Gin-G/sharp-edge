@@ -219,6 +219,17 @@ def test_price_side_with_no_quote_is_inert():
     assert priced["side"] is None and priced["ev"] is None
 
 
+def test_passing_yards_reads_a_normal_starter_near_even():
+    """225 yards against a 224.5 line is a coin flip, and more line is less chance."""
+    ladder = [model.prop_probability("passing_yards", 225.0, line, est_season=225.0)
+              for line in (149.5, 199.5, 224.5, 249.5, 299.5)]
+    assert ladder == sorted(ladder, reverse=True)
+    assert ladder[2] == pytest.approx(0.5, abs=0.03)
+    assert ladder[0] == pytest.approx(0.84, abs=0.03)
+    # A better quarterback clears the same line more often.
+    assert model.prop_probability("passing_yards", 280.0, 224.5) > ladder[2]
+
+
 def test_passing_yards_is_priced_but_not_bettable():
     assert "passing_yards" in model.MARKETS
     assert "passing_yards" not in model.BETTABLE
