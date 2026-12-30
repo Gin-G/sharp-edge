@@ -62,6 +62,7 @@ sharp-edge-mcp
 | GET | `/nba/screen` | Tonight's NBA prop board, picks and parlay |
 | GET | `/nba/track-record` | NBA picks graded, against results and the close |
 | GET | `/odds/games?sport=nba\|nfl` | Game lines at FanDuel and DraftKings, best price, arbitrage, middles |
+| GET / POST | `/odds/picks?sport=nba\|nfl` | Our picks at every book, and arbitrage in the same games. POST checks now: owner only, spends odds credits |
 | POST | `/auth/{book}/logout` | Disconnect one sportsbook |
 | POST | `/nba/settle`, `/bets/sync-all` | Scheduled jobs (owner or in-cluster only) |
 | POST | `/chat` | Claude chat with tools |

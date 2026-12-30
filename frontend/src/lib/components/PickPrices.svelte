@@ -37,10 +37,17 @@
   }
 
   $: rows = data?.rows ?? [];
-  $: books = data?.books ?? [];
+  // FanDuel first: it is what the others are measured against.
+  $: books = [...(data?.books ?? [])].sort((a, b) => +(b === 'fanduel') - +(a === 'fanduel'));
   $: beaten = rows.filter((r) => r.best).length;
   $: priced = rows.filter((r) => Object.keys(r.quotes).length > 0).length;
 
+  /** The best price, or level with it. */
+  function wins(r: PickPrices['rows'][number], b: string): boolean {
+    const top = r.best ? r.quotes[r.best] : null;
+    const q = r.quotes[b];
+    return !!top && !!q && q.line === top.line && q.odds === top.odds;
+  }
   function ago(s: number): string {
     if (s < 60) return 'just now';
     if (s < 3600) return `${Math.round(s / 60)} min ago`;
@@ -61,8 +68,8 @@
       <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Best price on our picks</h2>
       <span class="text-xs text-slate-500">
         {#if data.age_seconds != null}
-          Checked {ago(data.age_seconds)}{#if priced > 0}
-            · {beaten} of {priced} better somewhere else{/if}
+          Checked {ago(data.age_seconds)}{priced > 0
+            ? ` · ${beaten} of ${priced} better somewhere else` : ''}
         {:else}
           Not checked yet
         {/if}
@@ -73,7 +80,7 @@
             <span class="text-xs text-slate-500 tabular-nums">{data.credits_left} credits left</span>
           {/if}
           <button
-            class="px-3 py-1.5 rounded-lg text-sm font-medium bg-surface-700 text-slate-300 hover:bg-surface-600 disabled:opacity-50"
+            class="px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50"
             on:click={check} disabled={checking || data.cost === 0}
           >{checking ? 'Checking…' : data.cost ? `Check prices (${data.cost} credits)` : 'No picks to check'}</button>
         </div>
@@ -86,34 +93,34 @@
 
     {#if priced > 0}
       <div class="overflow-x-auto">
-        <table class="w-full text-sm">
+        <table class="w-full text-xs sm:text-sm">
           <thead>
-            <tr class="border-b border-border text-xs font-medium text-slate-400 uppercase tracking-wider">
-              <th class="text-left px-5 py-3">Pick</th>
-              {#each books as b}<th class="text-right px-3 py-3 whitespace-nowrap">{name(b)}</th>{/each}
-              <th class="text-left px-5 py-3">Game</th>
+            <tr class="border-b border-border text-[10px] sm:text-xs font-medium text-slate-400 uppercase sm:tracking-wider">
+              <th class="text-left px-3 sm:px-5 py-3">Pick</th>
+              {#each books as b}<th class="text-right px-1.5 sm:px-3 py-3 sm:whitespace-nowrap">{name(b)}</th>{/each}
+              <th class="hidden sm:table-cell text-left px-5 py-3">Game</th>
             </tr>
           </thead>
           <tbody>
             {#each rows as r (r.key + r.market)}
               <tr class="border-b border-border/50">
-                <td class="px-5 py-2.5 whitespace-nowrap">
-                  <span class="text-slate-100 font-medium">{r.player}</span>
+                <td class="px-3 sm:px-5 py-2.5 sm:whitespace-nowrap">
+                  <span class="block sm:inline text-slate-100 font-medium">{r.player}</span>
                   <span class={r.side === 'OVER' ? 'text-emerald-400' : 'text-sky-400'}>
                     {r.side === 'OVER' ? 'over' : 'under'} {r.line}</span>
                   <span class="text-slate-400">{label(r.market)}</span>
                 </td>
                 {#each books as b}
                   {@const q = r.quotes[b]}
-                  <td class="px-3 py-2.5 text-right tabular-nums whitespace-nowrap
-                             {r.best === b ? 'text-emerald-300 font-semibold' : 'text-slate-300'}">
+                  <td class="px-1.5 sm:px-3 py-2.5 text-right tabular-nums sm:whitespace-nowrap
+                             {wins(r, b) ? 'text-emerald-300 font-semibold' : 'text-slate-300'}">
                     {#if q}
-                      {#if q.line !== r.line}<span class="text-amber-300/90">{q.line}</span>{/if}
+                      {#if q.line !== r.line}<span class="block sm:inline text-amber-300/90">{q.line}</span>{/if}
                       {fmtOdds(q.odds)}
                     {:else}<span class="text-slate-600">—</span>{/if}
                   </td>
                 {/each}
-                <td class="px-5 py-2.5 text-xs text-slate-500 whitespace-nowrap">
+                <td class="hidden sm:table-cell px-5 py-2.5 text-xs text-slate-500 whitespace-nowrap">
                   {shortEvent(r.event)} · {fmtKickoff(r.start)}</td>
               </tr>
             {/each}
