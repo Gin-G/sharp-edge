@@ -18,6 +18,13 @@ August off prior seasons and rookie priors, and they sit on a visibly different
 scale from the market — see ``screen.calibrate_to_market`` for the measurement
 and the correction. ``preseason`` on the response is what lets the screen apply
 that correction only where it is needed.
+
+**Between Monday night and Tuesday night, read last week's forecast instead.**
+The board rolls to week N the moment week N-1 ends, and NFL-API publishes
+week N on Tuesday night; until then its live row is still August's. But every run
+also archives a forecast for each later week, so week N was projected during
+week N-1. Over 2026 weeks 3-16 that forecast missed by almost exactly as much as
+the final one, and August's missed by far more (EXPERIMENTS_NFL.md).
 """
 
 from __future__ import annotations
@@ -55,6 +62,9 @@ class WeekProjections:
     rows: list[dict]
     preseason: bool
     computed_at: Optional[str] = None
+    # Weeks of football behind an archived forecast standing in for a live one
+    # that has not been published yet. None when these are the live projections.
+    as_of_week: Optional[int] = None
 
     def by_key(self) -> dict[str, dict]:
         """``{normalised name: row}``. Later rows lose — the API returns
@@ -69,23 +79,50 @@ async def fetch_projections(
     season: int, week: int, client: Optional[httpx.AsyncClient] = None,
     timeout: float = 30.0,
 ) -> WeekProjections:
+    """The week's live projections, or last week's forecast of it while the live
+    ones are still August's."""
     own = client is None
     client = client or httpx.AsyncClient(timeout=timeout)
-    try:
-        r = await client.get(f"{base_url()}/projections/",
-                             params={"season": season, "week": week, "limit": 2000})
+
+    async def get(as_of: Optional[int] = None) -> dict:
+        params = {"season": season, "week": week, "limit": 2000}
+        if as_of is not None:
+            params["as_of"] = as_of
+        r = await client.get(f"{base_url()}/projections/", params=params)
         r.raise_for_status()
-        data = r.json()
+        return r.json()
+
+    try:
+        data = await get()
+        if data.get("status") != "success":
+            raise RuntimeError(
+                data.get("message") or f"projections unavailable: {data.get('status')}")
+        live = _parse(data["data"], season, week)
+        # The run during week N-1 had N-2 weeks behind it. Only that one: weeks 1
+        # and 2 have nothing newer than August, and an older forecast was not
+        # what got measured.
+        if not live.preseason or week < 3:
+            return live
+        try:
+            data = await get(week - 2)
+            if data.get("status") == "success" and data.get("data"):
+                earlier = _parse(data["data"], season, week)
+                if not earlier.preseason:
+                    earlier.as_of_week = week - 2
+                    return earlier
+        except Exception as exc:        # August is worse, but it is a board
+            logger.warning("[nfl] last week's forecast of week %s unavailable: %s",
+                           week, exc)
+        return live
     finally:
         if own:
             await client.aclose()
 
-    if data.get("status") != "success":
-        raise RuntimeError(data.get("message") or f"projections unavailable: {data.get('status')}")
 
+def _parse(raw: list[dict], season: int, week: int) -> WeekProjections:
     rows = []
     computed = None
-    for row in data["data"]:
+    for row in raw:
         eg = row.get("exp_games")
         eg = max(float(eg), _MIN_EXP_GAMES) if eg is not None else 1.0
         out = {

@@ -140,6 +140,8 @@ class NFLBoard:
     availability: dict = field(default_factory=dict)
     vacancies: list = field(default_factory=list)
     preseason: bool = False
+    # Set while an archived forecast stands in for the week's own projections.
+    forecast_as_of: Optional[int] = None
     odds_age: Optional[int] = None
     odds_error: Optional[str] = None
     unmatched: list[str] = field(default_factory=list)
@@ -184,6 +186,7 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
     fd = got["board"]
 
     board = NFLBoard(season=season, week=week, preseason=proj.preseason,
+                     forecast_as_of=proj.as_of_week,
                      odds_age=got["age_seconds"], odds_error=got["error"],
                      availability=avail.summary(),
                      vacancies=sorted(
@@ -772,6 +775,7 @@ def as_payload(board: NFLBoard) -> dict:
         "season": board.season,
         "week": board.week,
         "preseason": board.preseason,
+        "forecast_as_of": board.forecast_as_of,
         "props": board.props,
         "signals": signals,
         "held_prior_only": held,

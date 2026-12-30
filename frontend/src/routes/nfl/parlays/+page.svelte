@@ -160,6 +160,12 @@
       </div>
     {/if}
 
+    {#if data.forecast_as_of != null}
+      <div class="card text-xs text-slate-400 py-2">
+        Using last week's forecast for week {data.week}. This week's update lands Tuesday night.
+      </div>
+    {/if}
+
     <div class="card border-amber-900/60 bg-amber-950/20 text-xs text-amber-200/80 py-2">
       <strong class="text-amber-300">Expect these to lose money on average.</strong>
       Every leg pays FanDuel's margin and a parlay multiplies it. The chance shown is what the record says

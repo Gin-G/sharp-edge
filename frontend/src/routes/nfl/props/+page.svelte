@@ -139,6 +139,12 @@
     </div>
   {/if}
 
+  {#if data?.forecast_as_of != null}
+    <div class="card text-xs text-slate-400 py-2">
+      Using last week's forecast for week {data.week}. This week's update lands Tuesday night.
+    </div>
+  {/if}
+
   {#if loading && !data}
     <div class="card text-slate-400 text-sm flex items-center gap-3">
       <div class="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>

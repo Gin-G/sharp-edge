@@ -678,6 +678,9 @@ export interface NflScreen {
   /** Projections computed before kickoff of week 1 — priors off last season
    *  and rookie models, with no in-season usage behind them. */
   preseason: boolean;
+  /** Set from Monday night to Tuesday night, while last week's forecast stands
+   *  in for this week's own projections: the weeks of football behind it. */
+  forecast_as_of?: number | null;
   props: NflProp[];
   signals: NflProp[];
   /** Rows that cleared the threshold but are backed only by a prior. A long

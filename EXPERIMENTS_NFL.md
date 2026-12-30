@@ -1436,3 +1436,31 @@ the model's own projection. Built both ways on identical lines: week 17 went fro
 went 10-10 with the adjustments and 9-9 without (one ungraded, no box-score row),
 which says nothing at that size.
 Picks recorded before the change keep their factors in `metrics`.
+
+## The Monday-to-Tuesday window now uses last week's forecast (Dec 2026)
+
+Hole 3 in Finding 13, closed. The board rolls to week N on Monday night and
+NFL-API publishes week N on Tuesday night, so for about a day the board priced
+August's numbers. But every NFL-API run also archives a forecast of each later
+week, readable with `/projections/?week=N&as_of=N-2`: week N as projected during
+week N-1. Weeks 3-16 of 2026, same players scored on all three, players with a
+stats row:
+
+| market | n | MAE August | MAE last week's | MAE final | corr August / last week's / final | last week's beats August |
+|---|---|---|---|---|---|---|
+| receiving yards | 2,400 | 22.92 | **20.50** | 20.24 | 0.45 / 0.56 / 0.57 | -2.41 [-3.23, -1.71], 14/14 weeks |
+| receptions | 2,411 | 1.68 | **1.48** | 1.47 | 0.43 / 0.57 / 0.58 | -0.19 [-0.27, -0.12], 14/14 |
+| rushing yards | 1,004 | 26.63 | **21.86** | 21.51 | 0.34 / 0.59 / 0.61 | -4.77 [-6.59, -3.07], 13/14 |
+| passing yards | 423 | 82.52 | **65.92** | 62.60 | 0.27 / 0.51 / 0.55 | -16.60 [-25.86, -8.53], 12/14 |
+
+`fetch_projections` uses it whenever the live week is still August's, from week 3
+on; weeks 1 and 2 have nothing newer. If the archive can't be read, August stands.
+Players ruled out the week before carry no numbers in that forecast (about 11 a
+week who then played), so they have no row until Tuesday night.
+
+**It mattered most for the two-leg card.** The card freezes at the first build
+that can make one, and all 16 cards for weeks 2-17 froze before that week's own
+projections were published. The 4-12 record for weeks 1-16 is therefore a record
+of August's numbers, not of the in-season model. Cards from week 18 on are the
+first that aren't. Paper tickets and TD picks, which are held back on a preseason
+projection, now start on Monday night as well.

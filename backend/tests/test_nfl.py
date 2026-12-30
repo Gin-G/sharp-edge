@@ -2412,3 +2412,68 @@ async def test_a_played_card_is_not_rewritten_to_produce_a_dead_link(tmp_path):
         assert (await db.get_nfl_card(2026, 1))["legs"][0].get("fd_market_id") is None
     finally:
         await db.close()
+
+
+# ---------------------------------------------------------------------------
+# Monday night to Tuesday night: last week's forecast, not August's
+# ---------------------------------------------------------------------------
+
+AUGUST, IN_SEASON = "2026-08-11T16:36:00", "2026-12-24T04:14:00"
+
+
+def _projection_api(live, archived=None, status=200):
+    """A stand-in NFL-API. Returns the client and the as_of values asked for."""
+    import httpx
+    asked = []
+
+    def handler(request):
+        as_of = request.url.params.get("as_of")
+        asked.append(as_of)
+        stamp, yards = live if as_of is None else (archived or (None, None))
+        if as_of is not None and status != 200:
+            return httpx.Response(status)
+        if stamp is None:
+            return httpx.Response(200, json={"status": "no_data", "data": []})
+        return httpx.Response(200, json={"status": "success", "data": [
+            {"player_name": "A Receiver", "player_id": "1", "position": "WR", "team": "KC",
+             "exp_games": 1.0, "receiving_yards": yards, "computed_at": stamp}]})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler)), asked
+
+
+async def _fetch_week(client, week):
+    from sharp_edge.nfl import projections as nfl_proj
+    async with client:
+        return await nfl_proj.fetch_projections(2026, week, client=client)
+
+
+@pytest.mark.asyncio
+async def test_last_weeks_forecast_replaces_an_august_projection():
+    client, asked = _projection_api((AUGUST, 20.0), (IN_SEASON, 55.0))
+    got = await _fetch_week(client, 17)
+    assert asked == [None, "15"]
+    assert got.rows[0]["receiving_yards"] == 55.0
+    assert got.as_of_week == 15 and got.preseason is False
+
+
+@pytest.mark.asyncio
+async def test_a_published_week_is_used_as_is():
+    client, asked = _projection_api((IN_SEASON, 60.0), (IN_SEASON, 55.0))
+    got = await _fetch_week(client, 17)
+    assert asked == [None] and got.rows[0]["receiving_yards"] == 60.0
+    assert got.as_of_week is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("week, archived, status", [
+    (1, (IN_SEASON, 55.0), 200),     # nothing newer than August exists yet
+    (2, (IN_SEASON, 55.0), 200),
+    (17, None, 200),                 # that run never happened
+    (17, (AUGUST, 55.0), 200),       # archived, but August's too
+    (17, (IN_SEASON, 55.0), 500),    # the archive is down
+])
+async def test_august_stands_when_there_is_nothing_better(week, archived, status):
+    client, _ = _projection_api((AUGUST, 20.0), archived, status)
+    got = await _fetch_week(client, week)
+    assert got.preseason is True and got.as_of_week is None
+    assert got.rows[0]["receiving_yards"] == 20.0
