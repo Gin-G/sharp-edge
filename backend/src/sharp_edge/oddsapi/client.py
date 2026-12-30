@@ -74,7 +74,7 @@ NBA_MARKETS = {
 # Books worth asking for. Restricting the request to named books rather than a
 # whole region keeps the response small and the cost predictable; adding one
 # here is free at the call site.
-DEFAULT_BOOKS = ("draftkings", "fanduel", "betmgm", "caesars")
+DEFAULT_BOOKS = ("draftkings", "fanduel", "betmgm", "espnbet")
 
 # Stop fetching with this many credits left in the month.
 #

@@ -4,6 +4,7 @@
   import { cached, peek } from '$lib/cache';
   import { fmtOdds, fmtPct, fmtSigned, fmtKickoff, shortEvent } from '$lib/nflScreen';
   import type { NbaRow, NbaScreen } from '$lib/types';
+  import PickPrices from '$lib/components/PickPrices.svelte';
 
   const KEY = 'nba:screen';
   let data = peek<NbaScreen>(KEY);
@@ -130,6 +131,8 @@
         </ul>
       {/if}
     </section>
+
+    <PickPrices sport="nba" labels={data.labels} />
 
     <section class="card overflow-hidden p-0">
       <div class="px-5 py-4 border-b border-border flex items-center gap-3 flex-wrap">

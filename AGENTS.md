@@ -88,6 +88,7 @@ Ruff is configured in `pyproject.toml` (line length 100, target py311) but CI do
 - NFL projections regress to the mean and lines don't, so raw "projection minus line" gaps are mostly artefact; see EXPERIMENTS_NFL.md before touching the NFL screen.
 - NBA.com's stats API timed out or refused every request from the dev machine; NBA data is ESPN's public API. FanDuel's NBA page also lists simulated games, which `nba/odds.py` drops by exact club name.
 - NBA picks are unproven against prices; read EXPERIMENTS_NBA.md before changing the pick rule.
+- The Odds API key is on the free plan: 500 credits a month, one per market per game for up to ten books. `oddsapi/picks.py` prices only the games we have picks in, and only when the owner asks. Never put a paid fetch behind a page load or a cronjob without doing that sum.
 - `snapshot-odds.yml` and the build bump both push to `main`; pull before pushing.
 
 ## Other docs

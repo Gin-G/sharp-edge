@@ -83,7 +83,8 @@ DraftKings.
 - [x] Multi-book account management in Settings (connect, refresh, disconnect per book)
 - [ ] Judge the NBA picks once a few hundred have settled: beat the closing price or retire them (EXPERIMENTS_NBA.md)
 - [x] Add an ODDS_API_KEY in production — live and tested on the free plan (500 credits a month)
-- [ ] Show other books' prices beside the NBA and NFL picks, fetching only the games and props we suggest so the free credits last; swap Caesars (nothing on the free plan) for ESPN Bet, and do the same for MLB before the season
+- [x] Show other books' prices beside the NBA and NFL picks, with any arbitrage in the same games: the owner presses a button and only the games and props we picked are paid for
+- [ ] MLB before the season: price the batter picks the same way, so page loads stop spending odds credits
 - [ ] BetMGM integration
 - [ ] Caesars and ESPN Bet integrations
 - [x] Line shopping: pull the same market across connected books and surface the best price

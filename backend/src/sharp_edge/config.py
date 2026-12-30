@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     # a reserve back so the board degrades to stale prices instead of blanking.
     odds_api_key: str = ""
     # Comma-separated. Up to ten cost the same as one; an eleventh doubles it.
-    odds_api_books: str = "draftkings,fanduel,betmgm,caesars"
+    odds_api_books: str = "draftkings,fanduel,betmgm,espnbet"
 
     # Anthropic keys are supplied per-request by each visitor (chat spends
     # their credits, not the operator's), so none is configured server-side.

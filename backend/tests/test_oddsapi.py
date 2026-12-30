@@ -304,3 +304,115 @@ def test_attach_book_prices_leaves_the_fanduel_columns_alone():
     assert rows[0]["fd_odds"] == -175
     assert rows[0]["fd_market_id"] == "708.1"
     assert rows[0]["fd_selection_id"] == "999"
+
+
+# ---------------------------------------------------------------------------
+# Our picks at every book (oddsapi/picks.py)
+# ---------------------------------------------------------------------------
+
+from datetime import datetime, timedelta, timezone
+
+from sharp_edge.oddsapi import picks as pick_prices
+
+_SOON = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+_REMATCH = (datetime.now(timezone.utc) + timedelta(hours=53)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _pick(**kw):
+    return {"player": "Keyonte George", "key": "keyonte george", "team": "UTAH",
+            "market": "ast", "line": 8.5, "side": "UNDER", "odds": -110,
+            "event": "New York Knicks @ Utah Jazz", "start": _SOON, **kw}
+
+
+def _ast(book, line, over, under, player="Keyonte George"):
+    return {"key": book, "markets": [{"key": "player_assists", "outcomes": [
+        {"name": "Over", "description": player, "price": over, "point": line},
+        {"name": "Under", "description": player, "price": under, "point": line}]}]}
+
+
+@pytest.fixture
+def picks_feed(monkeypatch):
+    """The aggregator, with the paid requests it was sent."""
+    monkeypatch.setattr(pick_prices, "_state", {})
+    monkeypatch.setattr(pick_prices.settings, "odds_api_key", "k")
+    paid = []
+
+    def feed(bookmakers, remaining="400", status=200):
+        def handler(request):
+            headers = {"x-requests-remaining": remaining}
+            if request.url.path.endswith("/events"):
+                return httpx.Response(status, headers=headers, json=[
+                    {"id": i, "home_team": "Utah Jazz", "away_team": "New York Knicks",
+                     "commence_time": t} for i, t in (("tonight", _SOON), ("rematch", _REMATCH))]
+                    + [{"id": "other", "home_team": "Chicago Bulls",
+                        "away_team": "Boston Celtics", "commence_time": _SOON}])
+            paid.append((request.url.path.split("/")[-2], request.url.params["markets"]))
+            return httpx.Response(200, headers=headers, json={
+                "id": "tonight", "home_team": "Utah Jazz", "away_team": "New York Knicks",
+                "commence_time": _SOON, "bookmakers": bookmakers})
+        return httpx.MockTransport(handler)
+    return feed, paid
+
+
+@pytest.mark.asyncio
+async def test_only_the_games_and_markets_we_picked_are_paid_for(picks_feed):
+    feed, paid = picks_feed
+    mine = [_pick(), _pick(key="x", player="X"), _pick(market="reb", key="y", player="Y")]
+    assert pick_prices.cost("nba", mine) == 2
+    transport = feed([_ast("fanduel", 8.5, -120, -110)])
+    await pick_prices.check("nba", mine, transport)
+    assert paid == [("tonight", "player_assists,player_rebounds")]
+    # Pressed again straight away: the first answer stands.
+    await pick_prices.check("nba", mine, transport)
+    assert len(paid) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_reserve_and_a_dead_feed_spend_nothing(picks_feed):
+    feed, paid = picks_feed
+    await pick_prices.check("nba", [_pick()], feed([], remaining=str(QUOTA_FLOOR)))
+    assert paid == [] and "used up" in pick_prices._state["nba"]["error"]
+    await pick_prices.check("nba", [_pick()], feed([], status=500))
+    assert paid == [] and "Try again" in pick_prices._state["nba"]["error"]
+
+
+@pytest.mark.parametrize("quote, wins", [
+    ((8.5, -105), True),        # same number, better price
+    ((8.5, -110), False),       # no different
+    ((9.5, -112), True),        # an under wants the higher number
+    ((9.5, -150), False),       # ...but not at any price
+    ((7.5, +120), False),       # better price, worse number: not comparable
+])
+def test_what_counts_as_beating_fanduel(quote, wins):
+    line, under = quote
+    slate = props.parse_event(
+        {"commence_time": _SOON, "bookmakers": [
+            _ast("fanduel", 8.5, -120, -110), _ast("draftkings", line, -110, under)]},
+        {"player_assists": "ast"}, lambda s: s.lower())
+    row = pick_prices.price_picks(slate, [_pick()])[0]
+    assert row["quotes"]["draftkings"] == {"line": line, "odds": under}
+    assert row["best"] == ("draftkings" if wins else None)
+
+
+def test_another_nights_prices_are_not_shown_on_tonights_pick():
+    slate = props.parse_event(
+        {"commence_time": _REMATCH, "bookmakers": [_ast("draftkings", 8.5, -110, +200)]},
+        {"player_assists": "ast"}, lambda s: s.lower())
+    assert pick_prices.price_picks(slate, [_pick()])[0]["quotes"] == {}
+
+
+def test_an_arbitrage_names_each_side_and_what_to_stake():
+    def slate(start):
+        return props.parse_event(
+            {"commence_time": start, "bookmakers": [
+                _ast("fanduel", 8.5, +110, -140), _ast("draftkings", 8.5, -130, +105)]},
+            {"player_assists": "ast"}, lambda s: s.lower())
+    found, compared = pick_prices.arbs(slate(_SOON))
+    assert compared == 1 and len(found) == 1
+    a = found[0]
+    assert (a["over"]["book"], a["under"]["book"]) == ("fanduel", "draftkings")
+    over, under = a["over_stake_pct"], 100 - a["over_stake_pct"]
+    assert over * 2.10 == pytest.approx(100 + a["return_pct"], abs=0.2)
+    assert under * 2.05 == pytest.approx(100 + a["return_pct"], abs=0.2)
+    # A game under way is priced live at one book and stale at another.
+    assert pick_prices.arbs(slate("2026-01-01T00:00:00Z")) == ([], 0)

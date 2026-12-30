@@ -183,7 +183,8 @@ def compare_slate(slate: dict) -> list[dict]:
         for market, players in markets.items():
             for key, e in players.items():
                 k = (market, key)
-                names.setdefault(k, {"player": e["player"], "event": e.get("event")})
+                names.setdefault(k, {"player": e["player"], "event": e.get("event"),
+                                     "start": e.get("event_start")})
                 grouped.setdefault(k, []).append(
                     {"book": book, "a": e.get("over"), "b": e.get("under"),
                      "line": e.get("line")})

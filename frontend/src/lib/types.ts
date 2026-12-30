@@ -915,3 +915,26 @@ export interface GameLineRow {
     b_odds: number; width: number; miss_cost_pct: number } | null;
 }
 export interface GameLines { sport: string; rows: GameLineRow[]; books: string[]; error: string | null }
+
+/** Our picks priced at every book the odds feed carries. */
+export interface PickPrices {
+  sport: string; configured: boolean; can_check: boolean;
+  /** Credits one check would spend: one per game per market. */
+  cost: number; credits_left: number | null;
+  error: string | null; age_seconds: number | null; books: string[];
+  rows: {
+    player: string; key: string; team: string; market: string; line: number;
+    side: 'OVER' | 'UNDER'; odds: number | null; event: string; start: string;
+    quotes: Record<string, { line: number; odds: number }>;
+    /** The book that beats FanDuel, if one does. */
+    best: string | null;
+  }[];
+  /** Null once the check is too old for an arbitrage to still be there. */
+  arbs: {
+    player: string; market: string; event: string;
+    over: { book: string; line: number; odds: number };
+    under: { book: string; line: number; odds: number };
+    return_pct: number; over_stake_pct: number;
+  }[] | null;
+  props_compared: number;
+}

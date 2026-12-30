@@ -8,6 +8,7 @@
   } from '$lib/nflScreen';
   import type { NflScreen, NflProp } from '$lib/types';
   import NflCard from '$lib/components/NflCard.svelte';
+  import PickPrices from '$lib/components/PickPrices.svelte';
   import NflTrackRecord from '$lib/components/NflTrackRecord.svelte';
 
   let s = initialState(peek<NflScreen>(NFL_CACHE_KEY));
@@ -160,6 +161,8 @@
          track record says how these have been doing, and the board below is
          where they came from — both are context for it. -->
     <NflCard {data} />
+
+    <PickPrices sport="nfl" />
 
     {#if (data.suggestions?.length ?? 0) > 0}
       <div

@@ -1,4 +1,4 @@
-import type { Me, Stats, BreakdownRow, CalendarDay, ChatMessage, AuthStatus, InsightsResponse, BatterScreen, HomerScreen, TrackRecord, ParlayRecord, NflScreen, NflTrackRecord, NflGameRecord, NflRecommendations, NflPlacedRecord, NflPaperRecord, NflPlaceRequest, BookInfo, BookQuote, NbaScreen, NbaTrackRecord, GameLines } from './types';
+import type { Me, Stats, BreakdownRow, CalendarDay, ChatMessage, AuthStatus, InsightsResponse, BatterScreen, HomerScreen, TrackRecord, ParlayRecord, NflScreen, NflTrackRecord, NflGameRecord, NflRecommendations, NflPlacedRecord, NflPaperRecord, NflPlaceRequest, BookInfo, BookQuote, PickPrices, NbaScreen, NbaTrackRecord, GameLines } from './types';
 
 const BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8000';
 
@@ -265,6 +265,16 @@ export function getNbaTrackRecord(): Promise<NbaTrackRecord> {
 /** Game lines at FanDuel and DraftKings side by side. */
 export function getGameLines(sport: 'nba' | 'nfl'): Promise<GameLines> {
   return req<GameLines>(`/odds/games?sport=${sport}`);
+}
+
+/** Our current picks at every book, as last checked. Free to read. */
+export function getPickPrices(sport: 'nba' | 'nfl'): Promise<PickPrices> {
+  return req<PickPrices>(`/odds/picks?sport=${sport}`);
+}
+
+/** Check them now. Owner only: it spends odds credits. */
+export function checkPickPrices(sport: 'nba' | 'nfl'): Promise<PickPrices> {
+  return req<PickPrices>(`/odds/picks?sport=${sport}`, { method: 'POST' });
 }
 
 export function getNflScreen(force = false): Promise<NflScreen> {

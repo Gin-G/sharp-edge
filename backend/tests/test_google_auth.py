@@ -217,6 +217,10 @@ def test_no_owner_configured_means_nobody_is(db, google, monkeypatch):
     # Not a write, but every miss spends the month's Odds API credits.
     for path in ("/odds/books?force=true", "/odds/props"):
         assert client.get(path).status_code == 403, path
+    # Anyone may read what was last checked; only the owner may check.
+    assert client.post("/odds/picks?sport=nba").status_code == 403
+    assert client.get("/odds/picks?sport=nba").json()["can_check"] is False
+    assert client.get("/odds/picks?sport=cricket").status_code == 404
 
 
 def test_maintenance_stays_open_without_google(maintenance_stubbed):

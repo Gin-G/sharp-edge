@@ -927,6 +927,34 @@ async def odds_props(sport: str = "nba"):
             "age_seconds": got["age_seconds"], "error": got["error"], "quota": got["quota"]}
 
 
+def _picks_sport(sport: str) -> str:
+    from .oddsapi import picks
+    if sport not in picks.SPORTS:
+        raise HTTPException(404, f"unknown sport {sport!r}")
+    return sport
+
+
+@app.get("/odds/picks")
+async def odds_picks(request: Request, sport: str = Depends(_picks_sport)):
+    """Every book's price on the board's current picks, as last checked. Reading
+    it spends nothing."""
+    from .oddsapi import picks
+    return picks.as_payload(sport, can_check=_is_owner(request.session))
+
+
+@app.post("/odds/picks", dependencies=[Depends(require_maintenance)])
+async def check_odds_picks(sport: str = Depends(_picks_sport)):
+    """Check the picks at every book now. One credit per game per market."""
+    from .oddsapi import picks
+    if not picks.configured():
+        raise HTTPException(501, "No Odds API key configured.")
+    rows = picks.current_picks(sport)
+    if rows is None:
+        raise HTTPException(503, "The board is still building.", headers={"Retry-After": "5"})
+    await picks.check(sport, rows)
+    return picks.as_payload(sport, can_check=True)
+
+
 @app.get("/batters/pitcher-form")
 async def batter_pitcher_form(name: str, starts: int = 3, season: Optional[int] = None):
     """Recent-form line for one starting pitcher, plus the band the screen
