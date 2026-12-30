@@ -860,14 +860,14 @@ async def batter_screen():
     }
 
 
-@app.get("/odds/books")
+@app.get("/odds/books", dependencies=[Depends(require_maintenance)])
 async def odds_books(sport: str = "mlb", force: bool = False):
     """The multi-book board for a sport, straight from the aggregator.
 
     Exposed on its own as well as folded into the screens because it answers a
     question the screens can't: what a market costs everywhere, including for
     players the model didn't pick. ``force`` skips the cache TTL but not the
-    quota floor.
+    quota floor. Owner only: every miss spends the month's Odds API credits.
     """
     from .oddsapi import cache as _oddscache
     from .oddsapi.props import books_in
@@ -912,10 +912,10 @@ async def odds_games(sport: str = "nba"):
         raise HTTPException(424, "Couldn't read the game lines right now.")
 
 
-@app.get("/odds/props")
+@app.get("/odds/props", dependencies=[Depends(require_maintenance)])
 async def odds_props(sport: str = "nba"):
     """Every prop two or more books post, shopped the same way. Needs
-    ODDS_API_KEY; ``configured`` is false without it."""
+    ODDS_API_KEY; ``configured`` is false without it. Owner only, like above."""
     from . import shop
     from .oddsapi import cache as _oddscache
     if sport not in _oddscache._FETCHERS:

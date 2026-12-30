@@ -214,6 +214,9 @@ def test_maintenance_is_for_the_owner_and_the_cronjobs(
 def test_no_owner_configured_means_nobody_is(db, google, monkeypatch):
     client, _ = _sign_in(monkeypatch, "1", email=None)
     assert client.post("/nfl/settle").status_code == 403
+    # Not a write, but every miss spends the month's Odds API credits.
+    for path in ("/odds/books?force=true", "/odds/props"):
+        assert client.get(path).status_code == 403, path
 
 
 def test_maintenance_stays_open_without_google(maintenance_stubbed):

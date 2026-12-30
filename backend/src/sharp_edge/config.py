@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     # refresh against a 500-credit free month. oddsapi.client.QUOTA_FLOOR holds
     # a reserve back so the board degrades to stale prices instead of blanking.
     odds_api_key: str = ""
-    # Comma-separated. Narrowing this is the cheapest way to cut spend.
+    # Comma-separated. Up to ten cost the same as one; an eleventh doubles it.
     odds_api_books: str = "draftkings,fanduel,betmgm,caesars"
 
     # Anthropic keys are supplied per-request by each visitor (chat spends
