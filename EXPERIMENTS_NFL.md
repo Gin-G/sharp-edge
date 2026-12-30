@@ -1636,6 +1636,25 @@ one season, and "earlier" was tested one way only, week 16 onto week 17.
 
 None of this says the picks win: the record stood at 370-357, -6.3% ROI.
 
+**Constants remeasured the same day.** From week 18 nfl-data-py blends yards and
+catches with a fading average instead of the last five games. The archived week 16-17
+projections were restated that way (add half the difference between the two averages)
+and refitted. The same code on the unchanged projections gives back the old constants
+to within 0.01 of slope, bar a few lines added since.
+
+| Market | Slope, intercept before | After | Offset |
+|---|---|---|---|
+| Receiving yards | 0.909, 2.88 | 0.875, 3.72 | 0.72 to 0.71 |
+| Receptions | 0.891, 0.04 | 0.876, 0.08 | 0.74, same |
+| Rushing yards | 0.884, 3.33 | 0.840, 4.50 | 0.39, same |
+| Passing yards | 1.293, -92.22 | 1.376, -111.06 | 0.0, same |
+
+**Expect fewer, different picks from week 18.** Lines past the pick threshold on the
+archived boards, before other rules: receiving 24 to 19 (week 16) and 19 to 11 (week
+17); receptions 43 to 36 and 27 to 20. Of the new ones, 72 to 91% were flagged before.
+The restated projections skip the depth-chart scaling, so week 18's real lines are the
+first proper check.
+
 ## Mondays (2026-12-30)
 
 FanDuel drops a game's props at kickoff, so the weekly correction was refitted on

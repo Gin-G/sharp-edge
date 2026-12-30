@@ -175,16 +175,17 @@ def calibrate_to_market(
 
 
 #: The two corrections for a playoff board, which has too few games to measure
-#: its own. ``(slope, intercept)`` from the 342 receiving lines of 2026 weeks
-#: 16-17, offsets from week 17's full board. Cut to one game, a board's own fit
+#: its own. ``(slope, intercept)`` from the 347 receiving lines of 2026 weeks
+#: 16-17, offsets from week 17's full board, with the projections restated on the
+#: fading average nfl-data-py blends in from week 18. Cut to one game, a board's own fit
 #: got a third of its receptions flags wrong; these got an eighth, and still
 #: matched it at six games (EXPERIMENTS_NFL.md, "Playoffs").
 PLAYOFF_FITS = {
-    "receiving_yards": (0.909, 2.88), "receptions": (0.891, 0.04),
-    "rushing_yards": (0.884, 3.33), "passing_yards": (1.293, -92.22),
+    "receiving_yards": (0.875, 3.72), "receptions": (0.876, 0.08),
+    "rushing_yards": (0.840, 4.50), "passing_yards": (1.376, -111.06),
 }
 PLAYOFF_OFFSETS = {
-    "receiving_yards": 0.72, "receptions": 0.74, "rushing_yards": 0.39, "passing_yards": 0.0,
+    "receiving_yards": 0.71, "receptions": 0.74, "rushing_yards": 0.39, "passing_yards": 0.0,
 }
 
 
