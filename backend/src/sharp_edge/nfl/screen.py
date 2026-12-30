@@ -36,8 +36,7 @@ import httpx
 
 from ..fanduel.odds import american_to_implied
 from . import (altparlay, availability as nfl_avail, card as card_mod, gamemodel, gamesim,
-               matchup as nfl_matchup, model, odds as nfl_odds,
-               projections as nfl_proj, usage as nfl_usage)
+               model, odds as nfl_odds, projections as nfl_proj)
 from .names import event_teams
 
 logger = logging.getLogger(__name__)
@@ -156,25 +155,6 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
 
     season, week = wk.season, wk.week
 
-    # Defence-vs-position, read off the prior season. Tight ends only — see
-    # nfl.matchup for the three positions tested and the two where it made
-    # projections worse. Never allowed to take the board down with it.
-    try:
-        te_factors = await asyncio.to_thread(nfl_matchup.factors, season - 1)
-    except Exception as e:
-        logger.warning("[nfl] matchup factors unavailable: %s", e)
-        te_factors = {}
-    # Success rate allowed — a second, independent read on the defence, applied
-    # to tight-end receiving only. It correlates 0.110 with the factor above,
-    # which is what makes stacking them worth anything.
-    try:
-        sr_factors = await asyncio.to_thread(
-            nfl_matchup.success_rate_factors, season - 1)
-    except Exception as e:
-        logger.warning("[nfl] success-rate factors unavailable: %s", e)
-        sr_factors = {}
-    opponent_map = nfl_matchup.opponents(wk.games)
-
     # Each player's last four games, for the alt-ladder record. A failure costs
     # the alt parlays and nothing else.
     try:
@@ -182,14 +162,6 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
     except Exception as e:
         logger.warning("[nfl] recent values for alt ladders unavailable: %s", e)
         recent = {}
-    # Tight-end receiving is blended with an opportunity projection. One market,
-    # because it is the only one that beat the production model on a five-seed
-    # backtest with a bootstrap interval clear of zero — see nfl.usage.
-    try:
-        te_usage = await asyncio.to_thread(nfl_usage.projections, season, week, "TE")
-    except Exception as e:
-        logger.warning("[nfl] usage projections unavailable: %s", e)
-        te_usage = {}
 
     # Who is playing. Fetched here rather than inside the loop because every
     # market needs it and it is three parquet reads; guarded like the rest,
@@ -302,29 +274,9 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
 
         # Rescale on this week's own board: every player who has both a posted
         # line and a projection contributes one point to the fit.
-        def _projected(key, ln):
-            """The projection for one player, blended and matchup-adjusted.
-
-            Has to mirror the per-row adjustment exactly — the rescaling is fit
-            on these pairs, so anything applied in one place and not the other
-            puts the fit and the rows on different scales. A test asserts the
-            two stay in step rather than trusting that they do.
-            """
-            row = by_key[key]
-            v = row.get(component)
-            if v is None:
-                return None
-            ctx = {"position": row.get("position"), "market": market,
-                   "team": row.get("team")}
-            blended, _ = nfl_usage.blend(
-                float(v), key, row.get("position"), market, te_usage)
-            f = nfl_matchup.factor_for(ctx, opponent_map, te_factors) or 1.0
-            sr = nfl_matchup.success_rate_for(ctx, opponent_map, sr_factors) or 1.0
-            return blended * f * sr
-
-        pairs = [(ln.line, _projected(k, ln))
+        pairs = [(ln.line, float(by_key[k][component]))
                  for k, ln in lines.items()
-                 if k in by_key and _projected(k, ln) is not None]
+                 if k in by_key and by_key[k].get(component) is not None]
         fit = model.calibrate_to_market(pairs)
         board.fits[market] = (
             {"slope": round(fit[0], 4), "intercept": round(fit[1], 2), "n": len(pairs)}
@@ -339,19 +291,7 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
                 continue
             matched.add(key)
             raw = float(p[component])
-            # Blend before the matchup factors: the blend was measured against
-            # the model's own component projection, so it belongs on that
-            # quantity, and the factors then scale the best estimate available.
-            raw, usage_val = nfl_usage.blend(
-                raw, key, p.get("position"), market, te_usage)
-            # Matchup next, so the market rescaling below sees the number we
-            # actually believe rather than one it has to undo.
-            ctx = {"position": p.get("position"), "market": market,
-                   "team": p.get("team")}
-            mfac = nfl_matchup.factor_for(ctx, opponent_map, te_factors)
-            srfac = nfl_matchup.success_rate_for(ctx, opponent_map, sr_factors)
-            raw_adj = raw * (mfac or 1.0) * (srfac or 1.0)
-            adjusted = model.adjusted_projection(ln.line, raw_adj, fit)
+            adjusted = model.adjusted_projection(ln.line, raw, fit)
             volume = model.derive_volume(
                 market, adjusted, p.get(volume_key) if volume_key else None
             )
@@ -360,7 +300,7 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
             )
             fair_over, _ = model.devig_two_way(ln.over, ln.under)
             raw_rows.append((key, ln, p, raw, adjusted, volume, p_over,
-                             fair_over, mfac, srfac, usage_val))
+                             fair_over))
 
         # Pass two: anchor the model's level to the market's, then price the
         # disagreement that survives. Without this the model prices its own
@@ -374,8 +314,7 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
             "n": sum(1 for r in raw_rows if r[7] is not None),
         }
 
-        for (key, ln, p, raw, adjusted, volume, p_raw, fair, mfac, srfac,
-             usage_val) in raw_rows:
+        for (key, ln, p, raw, adjusted, volume, p_raw, fair) in raw_rows:
             p_over = model.anchor_probability(p_raw, offset, fair, shrink)
             priced = model.price_side(p_over, ln.over, ln.under)
             residual = model.market_residual(ln.line, raw, fit)
@@ -393,9 +332,6 @@ async def build_board(today: Optional[date] = None, state: str = "CO",
                 "kickoff": ln.kickoff,
                 "line": ln.line,
                 "projection": round(raw, 1),
-                "matchup_factor": round(mfac, 3) if mfac else None,
-                "success_rate_factor": round(srfac, 3) if srfac else None,
-                "usage_projection": round(usage_val, 1) if usage_val else None,
                 "adjusted": round(adjusted, 1),
                 "raw_gap": round(raw - ln.line, 1),
                 "residual": round(residual, 1),
@@ -909,20 +845,6 @@ def as_payload(board: NFLBoard) -> dict:
         "fits": board.fits,
         "prob_fits": board.prob_fits,
         "thresholds": THRESHOLDS,
-        "matchup": {
-            "applied_to": {k: list(v) for k, v in nfl_matchup.ADJUSTED.items()},
-            "rows": sum(1 for r in board.props if r.get("matchup_factor")),
-            "success_rate_applied_to": {
-                k: list(v) for k, v in nfl_matchup.SUCCESS_RATE_MARKETS.items()},
-            "success_rate_rows": sum(
-                1 for r in board.props if r.get("success_rate_factor")),
-        },
-        "usage_blend": {
-            "applied_to": {k: list(v) for k, v in nfl_usage.BLENDED.items()},
-            "weight": nfl_usage.BLEND_WEIGHT,
-            "source": nfl_usage.source(),
-            "rows": sum(1 for r in board.props if r.get("usage_projection")),
-        },
         "bettable": list(model.BETTABLE),
         "passing_yards_caveat": model.PASSING_YARDS_CAVEAT,
         "odds": {"age_seconds": board.odds_age, "error": board.odds_error},

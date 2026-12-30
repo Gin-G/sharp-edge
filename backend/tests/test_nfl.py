@@ -773,126 +773,6 @@ def test_flagged_rows_are_still_suggested():
     assert len(card_mod.suggestions([row])) == 1
 
 
-# ---------------------------------------------------------------------------
-# Matchup: tight ends only, and the two positions that failed stay out
-# ---------------------------------------------------------------------------
-
-from sharp_edge.nfl import matchup as nfl_matchup  # noqa: E402
-
-
-def test_only_the_markets_that_earned_it_are_adjusted():
-    """The bar is MAE improving in at least 3 of 4 week-1 seasons.
-
-    TE receiving 4/4, RB receiving 4/4, RB receptions 3/4 — in. TE receptions
-    2/4, RB rushing 2/4, WR anything 0-2/4 — out. Correlation alone is not
-    enough: a metric can shuffle ranks without getting closer.
-    """
-    assert nfl_matchup.ADJUSTED["TE"] == ("receiving_yards",)
-    assert set(nfl_matchup.ADJUSTED["RB"]) == {"receiving_yards", "receptions"}
-    assert "WR" not in nfl_matchup.ADJUSTED
-    assert "receptions" not in nfl_matchup.ADJUSTED["TE"]
-    assert "rushing_yards" not in nfl_matchup.ADJUSTED["RB"]
-
-
-def test_factor_applies_to_a_te_receiving_market():
-    opp = {"ATL": "PIT"}
-    fac = {"PIT": 1.18}
-    row = {"position": "TE", "market": "receiving_yards", "team": "ATL"}
-    assert nfl_matchup.factor_for(row, opp, fac) == 1.18
-
-
-@pytest.mark.parametrize("row", [
-    {"position": "WR", "market": "receiving_yards", "team": "ATL"},
-    {"position": "RB", "market": "rushing_yards", "team": "ATL"},
-    {"position": "TE", "market": "rushing_yards", "team": "ATL"},
-    {"position": "TE", "market": "receptions", "team": "ATL"},
-])
-def test_everything_else_is_left_alone(row):
-    assert nfl_matchup.factor_for(row, {"ATL": "PIT"}, {"PIT": 1.18}) is None
-
-
-def test_unknown_opponent_or_missing_factor_returns_none():
-    row = {"position": "TE", "market": "receiving_yards", "team": "ATL"}
-    assert nfl_matchup.factor_for(row, {}, {"PIT": 1.18}) is None
-    assert nfl_matchup.factor_for(row, {"ATL": "PIT"}, {}) is None
-
-
-def test_none_is_distinct_from_a_neutral_factor():
-    """"No adjustment applies" and "the adjustment was 1.0" are different
-    statements, and the board shows which one happened."""
-    row = {"position": "TE", "market": "receiving_yards", "team": "ATL"}
-    assert nfl_matchup.factor_for(row, {"ATL": "PIT"}, {"PIT": 1.0}) == 1.0
-    assert nfl_matchup.factor_for(row, {"ATL": "PIT"}, {}) is None
-
-
-def test_opponent_map_is_symmetric():
-    got = nfl_matchup.opponents([{"home_team": "JAX", "away_team": "CLE"}])
-    assert got == {"JAX": "CLE", "CLE": "JAX"}
-    assert nfl_matchup.opponents([{"home_team": None, "away_team": "CLE"}]) == {}
-
-
-def test_factor_bounds_are_clamped_not_unbounded():
-    """A defence that drew two elite tight ends in a short sample must not be
-    allowed to move a projection by half."""
-    assert nfl_matchup.MIN_FACTOR > 0.5
-    assert nfl_matchup.MAX_FACTOR < 1.6
-
-
-def test_matchup_factor_is_carried_per_row_not_leaked():
-    """The board is built in two passes and the factor is computed in the
-    first. Read from the enclosing scope in the second, every row inherits the
-    last player's factor — which showed up as 322 rows adjusted by an identical
-    1.114, wide receivers included.
-    """
-    import inspect
-    from sharp_edge.nfl import screen as scr
-
-    src = inspect.getsource(scr.build_board)
-    append = [l for l in src.splitlines() if "raw_rows.append" in l or "fair_over, mfac" in l]
-    assert any("mfac" in l for l in append), "factor must travel with its row"
-    # The unpack now spans two lines, so join the block before checking.
-    joined = " ".join(src.split())
-    assert "for (key, ln, p, raw, adjusted, volume, p_raw, fair, mfac, srfac, usage_val) in raw_rows" in joined, \
-        "second pass must unpack the factor, not close over it"
-
-
-def test_rb_receiving_markets_are_adjusted():
-    """Opponent-adjusting the metric is what unlocked RB — raw yards allowed
-    did not justify it (MAE better in only 2 of 4 seasons), the leave-one-out
-    version does (4/4 receiving yards, 3/4 receptions)."""
-    opp, fac = {"JAX": "CLE"}, {"CLE": 0.88}
-    for market in ("receiving_yards", "receptions"):
-        row = {"position": "RB", "market": market, "team": "JAX"}
-        assert nfl_matchup.factor_for(row, opp, fac) == 0.88
-
-
-def test_factor_is_opponent_adjusted_not_raw_volume():
-    """A defence that faced only elite receivers must not be marked tough for
-    it. Two defences with identical yards allowed differ only if the players
-    who produced them differ from their own norms.
-
-    Built as a unit test on the ratio arithmetic rather than the loader, since
-    the loader needs a season of nflverse data.
-    """
-    import numpy as np
-    # Defence A faced a star having an ordinary day; B faced a scrub going off.
-    star = {"actual": 80.0, "baseline": 80.0}     # exactly his norm -> 1.0
-    scrub = {"actual": 40.0, "baseline": 10.0}    # four times his norm -> 4.0
-    assert star["actual"] / star["baseline"] == 1.0
-    assert scrub["actual"] / scrub["baseline"] == 4.0
-    # Raw yards would call A the worse defence (80 > 40); the ratio does not.
-    assert star["actual"] > scrub["actual"]
-    # Volume weighting keeps the star's game the more informative one.
-    w = np.average([1.0, 4.0], weights=[star["baseline"], scrub["baseline"]])
-    assert w < np.mean([1.0, 4.0])
-
-
-def test_ratio_and_factor_are_both_bounded():
-    assert nfl_matchup.MAX_RATIO <= 5.0
-    assert nfl_matchup.MIN_BASELINE_YARDS >= 5.0
-    assert nfl_matchup.MIN_FACTOR > 0.5 and nfl_matchup.MAX_FACTOR < 1.6
-
-
 def test_adjusted_projection_never_goes_negative():
     """The rescaling is a linear map and used to run off the bottom: a player
     projected far below his line came out at minus two receiving yards, which
@@ -1094,18 +974,8 @@ def test_card_settlement_is_no_longer_gated_on_the_whole_week(monkeypatch):
 # Capturing what the week-4 review will need
 # ---------------------------------------------------------------------------
 
-def test_matchup_factor_is_recorded_on_the_pick():
-    """Without it there is no way to ask, later, whether the matchup
-    adjustment helped — or to back out what the projection was without it.
-    A field added after the fact only covers weeks that have not happened."""
-    row = {"key": "a te", "market": "receiving_yards", "line": 30.5,
-           "side": "OVER", "matchup_factor": 1.18, "position": "TE"}
-    m = json.loads(nfl_tracking._metrics(row))
-    assert m["matchup_factor"] == 1.18
-
-
 def test_metrics_keeps_the_fields_the_open_questions_need():
-    keep = ("role_conflict", "matchup_factor", "model_p_raw", "raw_gap",
+    keep = ("role_conflict", "model_p_raw", "raw_gap",
             "threshold", "prediction_type")
     row = {k: 1 for k in keep}
     m = json.loads(nfl_tracking._metrics(row))
@@ -1193,106 +1063,6 @@ def test_receptions_threshold_is_scaled_to_its_own_spread():
     assert t["receiving_yards"] == 10.0 and t["rushing_yards"] == 10.0
 
 
-# ---------------------------------------------------------------------------
-# Success rate allowed: stable, but only earns one market
-# ---------------------------------------------------------------------------
-
-def test_success_rate_applies_to_tight_end_receiving_only():
-    """Split-half r 0.618 makes it the most stable defensive trait measured
-    here — and stability is not predictive power. As a player-level multiplier
-    it moved MAE by -0.03 for WR, +0.03 for RB rushing, +0.02 for RB receiving.
-    Only TE receiving improved in 3+ of 4 seasons."""
-    assert nfl_matchup.SUCCESS_RATE_MARKETS == {"TE": ("receiving_yards",)}
-
-    opp, fac = {"ATL": "PIT"}, {"PIT": 1.06}
-    assert nfl_matchup.success_rate_for(
-        {"position": "TE", "market": "receiving_yards", "team": "ATL"}, opp, fac) == 1.06
-    for row in ({"position": "WR", "market": "receiving_yards", "team": "ATL"},
-                {"position": "RB", "market": "rushing_yards", "team": "ATL"},
-                {"position": "TE", "market": "receptions", "team": "ATL"}):
-        assert nfl_matchup.success_rate_for(row, opp, fac) is None
-
-
-def test_success_rate_clamp_is_tighter_than_the_main_factor():
-    """The measured spread is 0.94-1.06, far tighter than allowed-yards, so a
-    wider clamp would only ever admit noise."""
-    assert nfl_matchup.SR_MIN_FACTOR > nfl_matchup.MIN_FACTOR
-    assert nfl_matchup.SR_MAX_FACTOR < nfl_matchup.MAX_FACTOR
-
-
-def test_both_factors_are_recorded_separately_on_a_pick():
-    """They are independent (r=0.110) and stacked, so the record has to keep
-    them apart or neither can be evaluated later."""
-    row = {"key": "a te", "market": "receiving_yards", "line": 30.5, "side": "OVER",
-           "matchup_factor": 1.18, "success_rate_factor": 1.04}
-    m = json.loads(nfl_tracking._metrics(row))
-    assert m["matchup_factor"] == 1.18
-    assert m["success_rate_factor"] == 1.04
-
-
-def test_the_fit_and_the_rows_see_the_same_adjustment():
-    """The market rescaling is fit on (line, projection) pairs and then applied
-    per row. A factor applied in one place and not the other would put the fit
-    and the rows on different scales."""
-    import inspect
-    from sharp_edge.nfl import screen as scr
-    src = inspect.getsource(scr.build_board)
-    proj = src.split("def _projected", 1)[1].split("pairs =", 1)[0]
-    assert "success_rate_for" in proj and "factor_for" in proj
-
-
-# ---------------------------------------------------------------------------
-# The usage blend: one market, because one market cleared the interval
-# ---------------------------------------------------------------------------
-
-from sharp_edge.nfl import usage as nfl_usage  # noqa: E402
-
-
-def test_blend_applies_to_tight_end_receiving_only():
-    """Five seeds against the production model, bootstrap interval on the
-    difference: TE receiving blend-prod [-1.00, -0.24], RB receiving
-    [-0.39, +0.21]. Only one clears zero."""
-    assert nfl_usage.BLENDED == {"TE": ("receiving_yards",)}
-
-    u = {"a te": 60.0}
-    got, used = nfl_usage.blend(40.0, "a te", "TE", "receiving_yards", u)
-    assert got == 50.0 and used == 60.0
-
-    for pos, market in (("RB", "receiving_yards"), ("WR", "receiving_yards"),
-                        ("TE", "receptions"), ("TE", "rushing_yards")):
-        got, used = nfl_usage.blend(40.0, "a te", pos, market, u)
-        assert got == 40.0 and used is None, (pos, market)
-
-
-def test_missing_usage_leaves_the_model_projection_alone():
-    got, used = nfl_usage.blend(40.0, "unknown", "TE", "receiving_yards", {})
-    assert got == 40.0 and used is None
-
-
-def test_blend_weight_is_even_and_untuned():
-    """A weight fitted on the same eight weeks that measured the effect would
-    be fitting noise; the interval was computed for fifty-fifty."""
-    assert nfl_usage.BLEND_WEIGHT == 0.5
-
-
-def test_usage_is_recorded_on_the_pick():
-    row = {"key": "a te", "market": "receiving_yards", "line": 38.5,
-           "side": "OVER", "usage_projection": 47.2}
-    m = json.loads(nfl_tracking._metrics(row))
-    assert m["usage_projection"] == 47.2
-
-
-def test_fit_and_rows_see_the_same_blended_projection():
-    """The market rescaling is fit on (line, projection) pairs. Blending in one
-    place and not the other would put the fit and the rows on different
-    scales — the same trap the matchup factor set."""
-    import inspect
-    from sharp_edge.nfl import screen as scr
-    src = inspect.getsource(scr.build_board)
-    proj = src.split("def _projected", 1)[1].split("pairs =", 1)[0]
-    assert "nfl_usage.blend" in proj
-
-
 def test_build_board_resolves_every_name_it_uses():
     """A source-inspection test proves the wiring text is present, not that the
     module behind it is imported. Shipping the usage blend, the reference was
@@ -1313,8 +1083,7 @@ def test_build_board_resolves_every_name_it_uses():
                and n not in dir(__builtins__)
                and not hasattr(__import__("builtins"), n)]
     # Anything left should be an attribute lookup on something, not a global.
-    unresolved = [n for n in ("nfl_usage", "nfl_matchup", "nfl_odds",
-                              "nfl_proj", "card_mod", "model")
+    unresolved = [n for n in ("nfl_odds", "nfl_proj", "card_mod", "model")
                   if n not in scr.__dict__]
     assert not unresolved, f"referenced but not imported: {unresolved}"
 
@@ -1369,25 +1138,16 @@ async def test_build_board_executes_end_to_end(monkeypatch):
     monkeypatch.setattr(scr.nfl_proj, "current_week", fake_week)
     monkeypatch.setattr(scr.nfl_proj, "fetch_projections", fake_proj)
     monkeypatch.setattr(scr.nfl_odds, "cached_board", fake_board)
-    monkeypatch.setattr(scr.nfl_matchup, "factors", lambda s, force=False: {"CLE": 1.1})
-    monkeypatch.setattr(scr.nfl_matchup, "success_rate_factors",
-                        lambda s, force=False: {"CLE": 1.02})
-    monkeypatch.setattr(scr.nfl_usage, "projections",
-                        lambda s, w, pos="TE", force=False: {"a tight end": 60.0})
     monkeypatch.setattr(scr.altparlay, "recent_values", lambda s, w, force=False: {
         "a tight end": {"receiving_yards": [50.0, 41.0, 66.0, 30.0]}})
 
     board = await scr.build_board()
     assert board.season == 2026 and board.week == 1
     row = next(r for r in board.props if r["market"] == "receiving_yards")
-    # 44 model + 60 usage blended evenly, then the two factors.
-    assert row["usage_projection"] == 60.0
-    assert row["matchup_factor"] == 1.1
-    assert row["success_rate_factor"] == 1.02
+    # The model's own number, with nothing multiplied in on the way.
+    assert row["projection"] == 44.0
 
     payload = scr.as_payload(board)
-    assert payload["usage_blend"]["rows"] == 1
-    assert payload["matchup"]["rows"] == 1
     # Every rung priced off the same projection, with its own record.
     rungs = {r["threshold"]: r for r in board.alt_rungs}
     assert sorted(rungs) == [25.0, 40.0, 60.0]

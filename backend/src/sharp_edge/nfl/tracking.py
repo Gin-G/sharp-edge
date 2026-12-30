@@ -104,9 +104,8 @@ def _metrics(row: dict) -> str:
     than just counted.
     """
     # Every field here exists to answer a question the record will be asked
-    # later and cannot reconstruct: which rows carried a matchup adjustment and
-    # what it would have been without one, which disagreed with the market
-    # about role, what the model said before it was anchored. Adding a field
+    # later and cannot reconstruct: which rows disagreed with the market about
+    # role, what the model said before it was anchored. Adding a field
     # after the fact only works for weeks that have not happened yet.
     keep = ("model_p_raw", "fair_p", "implied_p", "over_odds", "under_odds",
             "raw_gap", "threshold", "prediction_type", "exp_games", "position",
@@ -117,8 +116,7 @@ def _metrics(row: dict) -> str:
             # roster and injury rows in place, so by the time a pick settles the
             # feed says what was true on Sunday and not what was true when the
             # bet was recorded. See nfl/availability.py.
-            "avail", "avail_reason", "depth_rank", "vacated_share",
-            "matchup_factor", "success_rate_factor", "usage_projection")
+            "avail", "avail_reason", "depth_rank", "vacated_share")
     return json.dumps({k: row.get(k) for k in keep if row.get(k) is not None})
 
 

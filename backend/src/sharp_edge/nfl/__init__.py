@@ -18,6 +18,5 @@ and a pricing model rather than a data pipeline.
   tracking     freeze the week before kickoff, settle it after, score it
 """
 
-from . import (availability, card, matchup, model, names, odds,  # noqa: F401
-               projections, screen, usage,
-               tracking)
+from . import (availability, card, model, names, odds,  # noqa: F401
+               projections, screen, tracking)

@@ -457,6 +457,9 @@ classified) and a receiver's own man-vs-zone yards per target is computable, but
 regressed for sample size the adjustment spans 0.977 to 1.015 and changed MAE by
 0.03 yards across 763 player-weeks. Not wired in.
 
+*(Removed Dec 2026: no gain over 2026 weeks 1-16. See "The tight-end bias
+was ten players" at the end.)*
+
 Shipped as `nfl/matchup.py`, clamped to 0.75-1.30, touching 112 rows on the live
 week-1 board across 28 distinct factors. Only the prior-season form is
 validated, which is the week-1 case; blending in current-season defence once
@@ -636,6 +639,9 @@ projection far however well it is measured. This is the prior work's warning
 arriving from the other direction: there the matchup signal was real but
 unstable, here it is real *and* stable and still tiny.
 
+*(Removed Dec 2026: no gain over 2026 weeks 1-16. See "The tight-end bias
+was ten players" at the end.)*
+
 **Shipped for tight-end receiving only**, which is the one market clearing the
 three-of-four bar. It earns that place by being independent rather than large:
 stacked on the existing matchup factor it takes TE receiving from 16.71 to 16.52
@@ -681,6 +687,9 @@ a point estimate:
 blend's stops at -0.24. A better point estimate with an interval containing zero
 is not a better result, so the blend ships and the raw projection does not.
 Running-back receiving is a null on both and stays out.
+
+*(Removed Dec 2026: no gain over 2026 weeks 1-16. See "The tight-end bias
+was ten players" at the end.)*
 
 **Shipped** as `nfl/usage.py`: tight-end receiving only, an even 50/50 blend,
 weight untuned because a weight fitted on the same eight weeks that measured the
@@ -1416,6 +1425,14 @@ projection, positive is worse, bootstrapped over players:
 | RB receptions, matchup (live, 1.5+) | 485 | **+0.05 [+0.01, +0.09]** | 4/16 |
 
 The matchup factors were validated on week 1 with the prior season's defence, and
-the board goes on using last season's defence all year. RB receptions is worse by
+the board went on using last season's defence all year. RB receptions is worse by
 more than noise. The others can't be told from zero, in a season none of them was
 fitted on, so they add complexity without a measured return.
+
+**Removed.** `nfl/matchup.py` and `nfl/usage.py` are gone, and the board prices
+the model's own projection. Built both ways on identical lines: week 17 went from
+14 suggestions to 16 (all 14 kept, two tight ends added), week 16 from 20 to 19
+(17 in common), and the two-leg card was the same both weeks. Week 16's picks
+went 10-10 with the adjustments and 9-9 without (one ungraded, no box-score row),
+which says nothing at that size.
+Picks recorded before the change keep their factors in `metrics`.
